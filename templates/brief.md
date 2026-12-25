@@ -45,11 +45,17 @@ For every hero object: real colours (hex), materials (metal / glass / plastic / 
 
 ## 4 · Assets + licences (also in CREDITS.md)
 
-## Scenario (SKILL §4b — `vx.py script` reads these lines; v1.6)
+## Scenario (SKILL §4b — `vx.py script` reads these lines; v1.6, aligned with docs/01 v2.0)
 - topic type:
 - shape:
+- central claim (the one statement the video proves):
+- central question:
+- promise (what the viewer understands by the end):
 - spine (the one surprising fact):
 - so-what (what everyday thing the viewer sees differently after 60 s):
+- bottleneck (the hardest / limiting engineering part):
+- turning point (what changes the viewer's first assumption):
+- payoff (the answer that completes the promise):
 - H1:
 - H2:
 - H3:
@@ -58,6 +64,8 @@ For every hero object: real colours (hex), materials (metal / glass / plastic / 
 - mute test (3 sentences describing what a sound-off viewer understands from V0..Vn alone):
 - evidence check (name 3+ hero details + exact ~15s turn time/sentence + confirm zero decoration-only shots):
 - critic flaws (separate critic pass: min 3 real weaknesses found and how each was fixed):
+
+> One visual row per narration item: `V<i>` ↔ `window.NARR[i]` (1:1). The last item (CTA) = last row.
 
 | V | object the viewer sees | what it does | state change (A → B) |
 |---|---|---|---|

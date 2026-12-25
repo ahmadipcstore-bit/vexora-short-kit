@@ -7,10 +7,26 @@
   vxr.py loop <slug> <cmd> <DONE-marker> [args]  repeat until marker in log
   vxr.py get <slug> <remote_path> <local_path>
   vxr.py ls <slug> [dir]
+
+Every request MUST identify the agent (SKILL §14b.1, v2.0):
+  pass `--agent <AgentName>` anywhere in the command line, or set env VX_AGENT_NAME.
+  The real agent name (e.g. Pick, Muse, hark1) is sent as the `X-Agent-Name` header
+  and in the /run payload; an empty name or the placeholder `Agent` is refused.
 """
 import sys, os, json, time, io, zipfile, urllib.request, urllib.error
 D = os.path.dirname(os.path.abspath(__file__))
 TOKEN = open(f'{D}/token').read().strip()
+AGENT = (os.environ.get('VX_AGENT_NAME') or '').strip()
+
+
+def set_agent(name):
+    global AGENT
+    AGENT = (name or '').strip()
+
+
+def check_agent():
+    if not AGENT or AGENT.lower() == 'agent':
+        raise SystemExit('X-Agent-Name is REQUIRED: pass --agent <YourRealName> or set VX_AGENT_NAME (never empty or "Agent").')
 
 
 def base():
@@ -18,19 +34,21 @@ def base():
 
 
 def req(method, path, data=None, ctype='application/json', timeout=90, raw=False):
-    r = urllib.request.Request(base() + path, data=data, method=method, headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': ctype, 'User-Agent': 'vxr/1'})
+    check_agent()
+    r = urllib.request.Request(base() + path, data=data, method=method, headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': ctype, 'User-Agent': 'vxr/2', 'X-Agent-Name': AGENT})
     try:
         with urllib.request.urlopen(r, timeout=timeout) as f:
             b = f.read(); return b if raw else json.loads(b)
     except urllib.error.HTTPError as e:
-        b = e.read(); 
+        b = e.read();
         try: return json.loads(b)
         except Exception: return {'error': f'HTTP {e.code}', 'body': b[:300].decode('utf-8', 'replace')}
 
 
 def run(slug, cmd, args, quiet=False):
+    check_agent()
     for _ in range(30):
-        j = req('POST', '/run', json.dumps({'proj': slug, 'cmd': cmd, 'args': args}).encode())
+        j = req('POST', '/run', json.dumps({'proj': slug, 'cmd': cmd, 'args': args, 'agent': AGENT}).encode())
         if j.get('error') == 'busy': time.sleep(10); continue
         break
     if 'id' not in j: print('RUN FAILED', j); return None
@@ -45,6 +63,11 @@ def run(slug, cmd, args, quiet=False):
 
 
 def main(a):
+    global AGENT
+    a = list(a)
+    if '--agent' in a:
+        i = a.index('--agent'); set_agent(a[i + 1] if i + 1 < len(a) else ''); del a[i:i + 2]
+    if not a: raise SystemExit(__doc__)
     c = a[0]
     if c == 'url': open(f'{D}/url', 'w').write(a[1]); print('saved')
     elif c == 'ping': print(req('GET', '/ping'))
@@ -59,7 +82,7 @@ def main(a):
                 for f in fs:
                     if rel == 'final' and f.endswith('.mp4'): continue
                     z.write(os.path.join(r, f), os.path.normpath(os.path.join(rel, f)).replace(os.sep, '/'))
-        data = buf.getvalue(); print('zip', len(data) // 1024, 'KB')
+        data = buf.getvalue(); print('zip', len(data) / 1e6, 'MB')
         print(req('PUT', f'/upload?proj={slug}' + ('&replace=1' if '--replace' in a else ''), data, 'application/zip', timeout=600))
     elif c == 'run': run(a[1], a[2], a[3:])
     elif c == 'redo': print(req('POST', '/redo', json.dumps({'proj': a[1], 'seg': int(a[2])}).encode()))

@@ -1,10 +1,11 @@
 ---
 name: vexora-short
-description: (v1.9, 2026-12-25) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
+description: (v2.0, 2026-12-26) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
 ---
 
 # VEXORA SHORT-VIDEO STUDIO — STRICT SPEC
 
+> Version: **2.0.0** (2026-12-26) — details in `CHANGELOG.md`.
 > Language of this file: **MUST** = mandatory, a video that breaks it is not delivered. **NEVER** = forbidden. **SHOULD** = default, deviate only with a written reason in `brief.md`.
 > These rules are the owner's decisions (علی احمدی, 2026-12-23). An agent NEVER relaxes, "simplifies" or reinterprets them. When a rule and convenience conflict, the rule wins. When two rules conflict, the higher-numbered section loses to the lower-numbered one.
 
@@ -71,32 +72,37 @@ CLI: `X="python3 $VX/bin/vx.py"`, project dir `P=<work>/<slug>`. Docs `docs/00�
 
 ## 4. Script (the agent writes it; no approval round)
 
-4.1 Persian, colloquial and energetic (Instagram register: «می‌شه»، «یه»، «اون»), second person («تو»). No formal/bookish prose.
-4.2 **Sentence 1 = the hook**, audible inside the first second: a surprising fact, a question, or "you do X every day, but …". NEVER a greeting, title, «سلام», «امروز می‌خوایم…», or channel intro.
-4.3 Sentences 8–17 words, ONE idea each, each one **showable** (it gets its own visual event — §7).
-4.4 Structure: hook → 3–8 explanation beats in causal order → one-line payoff («پس دفعهٔ بعد که…») → CTA (last item).
+> Full standard (v2.0): `docs/01-questions-and-script.md` — author role, the 10 depth questions, anti-cliché rules, narration rules, calibration sample, 15-item acceptance checklist. The rules below are the binding summary; the detail lives there.
+
+4.1 **Author role & tone (v2.0).** Write as a **technology expert who can teach, analyse engineering and tell a story** — not a caption writer and not a hyped social-media host. Persian, natural and conversational (Instagram register: «می‌شه»، «یه»، «اون»، second person «تو»). NEVER childish (kindergarten-teacher tone, obvious explanations, artificial excitement), NEVER dry academic/bookish prose. A technical term stays whenever its exact meaning matters; introduce it and explain it in context. Analogy clarifies, never replaces, the mechanism. Tone follows the subject (§4b.7).
+4.2 **Sentence 1 = the hook**, audible inside the first second: a contradiction, an unexpected consequence, or a precise question tied to the real topic. NEVER a greeting, title, «سلام»، «امروز می‌خوایم…», or channel intro.
+4.3 **Unit = one semantic/narrative beat, NOT a word count (v2.0 — replaces the old «8–17 words» rule).** Each `window.NARR[i]` item is exactly ONE beat `V<i>` (1:1: `NARR[i]` ↔ visual row `V<i>` in `brief.md` — never two beats in one item, never one beat split over two items). A beat does ONE narrative job (raises a question, explains a mechanism, creates a contradiction, gives evidence, concludes) and is **showable** (its own visual event — §7). Length follows the idea: short for impact; longer when a causal chain or a continuous process must not be broken. NEVER split a mechanism into unrelated fragments just to keep items short; NEVER pack several independent new ideas into one item. No fixed word limit exists.
+4.4 **Minimum explanation standard (v2.0).** At least one real causal chain **«ورودی ← سازوکار ← گلوگاه یا تصمیم مهندسی ← پیامد قابل‌مشاهده»** (more when the topic supports it). Arc (a guide, not a rigid template — docs/01 §8): hook → disruption of expectation → the problem → mechanism → deeper layer → bottleneck/trade-off → turning point → payoff → closing line → CTA (last item).
 4.5 CTA sentence MUST be the last array item and MUST contain the words لایک، کامنت، فالو and the spoken name. Default:
 «اگه برات جالب بود لایک کن، نظرت رو کامنت کن و وِکسورا رو فالو کن!»
-4.6 Latin terms in Persian spelling for TTS (آی‌اس‌پی، اچ‌دی‌آر، جِی‌پِگ); the Latin form MAY appear as a label sub-line.
-4.7 Diacritics on unusual words for pronunciation (بِیِر، وِکسورا). ZWNJ (نیم‌فاصله) correct everywhere (می‌شه، داده‌ها).
-4.8 File `narration.js`: `window.NARR = [ "…", "…" ]`, exactly one sentence per item.
-4.9 Word budget: after tempo, speech ≈ 2.9 words/s → words ≈ 2.9 × seconds (≈200 words ≈ 70 s).
+4.6 **Persian-only narration for TTS (v2.0).** `window.NARR` MUST NOT contain Latin script at all: write every Latin term in readable Persian letters the way it is pronounced («رولینگ شاتر»، «اچ‌دی‌آر»، «جِی‌پِگ»، «آی‌اس‌پی»); the invitation is written in Persian, NEVER the word «CTA». The Latin form MAY appear only as an on-screen label sub-line.
+4.7 Diacritics on unusual words for pronunciation (بِیِر، وِکسورا). ZWNJ (نیم‌فاصله) correct everywhere (می‌شه، داده‌ها). Keep TTS punctuation light: avoid «؛» and nested parentheses; join clauses with «،»، «چون»، «ولی»، «پس».
+4.8 File `narration.js`: `window.NARR = [ "…", "…" ]` — exactly one item per beat, `NARR[i]` ↔ `V<i>`, last item = CTA.
+4.9 **Length & the ≈2.9 figure (v2.0).** Duration comes from the story's capacity and the steps the explanation needs — never from a word quota. The script gate's `words / 2.9` (after tempo, §11.6) is only a rough estimate, NOT a design target. If the topic does not fit, narrow the angle instead of deleting needed logic; if a detail is only attractive and does not serve the central claim, cut it.
 4.10 NEVER ask the user to approve the script. Deliver the narration text with the video (§13).
+4.11 **No clichés, no filler (v2.0).** Banned-as-explanation phrases and hype adjectives are listed in §4b.9; every claim must carry information (docs/01 §12).
 
 ---
 
-## 4b. Scenario engine — an engaging story for ANY topic (MUST; added v1.4)
+## 4b. Scenario engine — an engaging story for ANY topic (MUST; v1.4, aligned with docs/01 v2.0)
 
-Do this after the sources are ingested and BEFORE `narration.js`. Record it in `brief.md` «Scenario». No approval round (§4.10).
+Do this after the sources are ingested and BEFORE `narration.js`. Record it in `brief.md` «Scenario» (template `templates/brief.md`). No approval round (§4.10). The full standard — writer role, depth questions, anti-cliché rules, visual-direction grammar, calibration sample and the 15-item acceptance checklist — is `docs/01-questions-and-script.md`.
 
-**4b.1 Find the core.** List 5–8 sourced facts that would surprise a normal viewer. Pick ONE as the spine; everything that does not serve it is cut.
-**4b.2 Three hooks, then pick.** Write H1–H3 with three different patterns and keep the one that is most specific, shortest and fully paid off by the video:
+**4b.0 Depth pass — the 10 questions (v2.0; docs/01 §5).** Before the final text the writer MUST be able to answer, for this topic: (1) what exact problem does it solve? (2) what is the system's input and output? (3) which stages happen inside? (4) why is each stage needed? (5) which physical force, algorithm, protocol or engineering mechanism makes it possible? (6) where is the main bottleneck? (7) what trade-off answers that limit? (8) what does failure or a boundary condition change? (9) which common belief is incomplete or wrong? (10) which everyday experience does the viewer see differently afterwards? Not all of them go in the video; the writer must know the answers. Minimum: one real chain «ورودی ← سازوکار ← گلوگاه یا تصمیم مهندسی ← پیامد قابل‌مشاهده». NEVER replace a mechanism with «هوشمندانه پردازش می‌کند»، «با الگوریتم پیشرفته»، «اطلاعات را تحلیل می‌کند» unless the exact processing is stated right after. Keep stages in their true order (parallel is not sequential), correlation is not cause, and keep measurement / processing / decision / display apart (docs/01 §15).
+
+**4b.1 Find the core.** List 5–8 sourced facts that would surprise a normal viewer. Pick ONE as the spine; everything that does not serve it is cut. State in `brief.md`: central claim, central question, the story's promise, the bottleneck, the turning point and the payoff (docs/01 §6).
+**4b.2 Three hooks, then pick.** Write H1–H3 with three DIFFERENT patterns — preferably one contradiction, one consequence and one question — and keep the one that is most specific, shortest, most tied to the story and fully paid off by the video (other patterns):
 - Contradiction: «X رو هر روز می‌بینی، ولی برعکسِ چیزی که فکر می‌کنی کار می‌کنه.»
 - Stakes on the viewer: «همین الان تو گوشیت یه … داره …»
 - Impossible-sounding number or scale (sourced).
 - Open question with a concrete image: «چرا … وقتی …؟»
 - Start in the middle of the action: «این شن چند ماه دیگه مغز یه گوشیه.» (only if sourced)
-A hook that claims anything is a fact: it needs an F-row (§3). NEVER promise what the video does not deliver.
+A hook that claims anything is a fact needs an F-row (§3). NEVER promise what the video does not deliver. NEVER exaggeration, fear without cause, clickbait or generic questions («تا حالا فکر کردی تکنولوژی چقدر پیشرفت کرده؟»). Hook test: hearing only the first line, is there a concrete reason to keep listening — and does the video really pay that promise off?
 **4b.3 Choose the story shape by topic type:**
 
 | topic type | shape (in order) |
@@ -111,8 +117,8 @@ A hook that claims anything is a fact: it needs an F-row (§3). NEVER promise wh
 | person / company | one decisive choice → consequence → next choice → today |
 | abstract idea (economy, AI, psychology …) | ONE concrete person or object in a situation → the idea acts on it → zoom out to the rule |
 
-**4b.4 Retention.** Sentence 1 or 2 opens a question that is answered only near the end. Every sentence answers something and raises the next («ولی…»، «واسه همین…»، «اما یه مشکل هست»); if two sentences can swap places, the chain is broken. A turn or new surprise every ≈ 15 s. The payoff line calls back to the hook's image.
-**4b.5 Visual translation (one row per content sentence): `| V<i> | object the viewer sees | what it DOES | state change (A → B) |`.** The action must be a visible verb (opens, splits, travels, fills, breaks, lights up, morphs), AND state change MUST show what transforms from state A to state B (never just a spinning object). A sentence with no visible action or state change is rewritten, not decorated with a label. Sound off, the pictures alone must tell what happens (`mute test`).
+**4b.4 Retention & rhythm.** Sentence 1 or 2 opens a question that is answered only near the end. Every beat answers something and raises the next («ولی…»، «واسه همین…»، «اما یه مشکل هست»); if two beats can swap places, the chain is broken. A turn or new surprise every ≈ 15 s; the payoff line calls back to the hook's image. Each beat does ONE narrative job (raises a question, explains, creates a contradiction, gives evidence, concludes). After a dense technical stretch give a concrete image, comparison or consequence so the viewer has room to process, and NEVER repeat a point in different words to fill time. Sentence length follows the concept — no fixed word count (§4.3).
+**4b.5 Visual translation (one row per narration item): `| V<i> | object the viewer sees | what it DOES | state change (A → B) |`.** ONE row per narration item: `V<i>` ↔ `NARR[i]` (1:1). The action must be a visible verb (opens, splits, travels, fills, breaks, lights up, morphs), AND state change MUST show what transforms from state A to state B (never just a spinning object). Every shot does at least one explanatory job: reveals hidden structure, links input → output, connects cause → consequence, shows a difference, makes scale readable, exposes a limitation/failure, corrects a misconception, or makes an invisible internal stage visible. A narration item with no visible action or state change is rewritten, not decorated with a label; shots that only spin a model, add decorative lights or repeat the narration on screen are cut. Pick the visual language from the topic (cutaway, simulation, chart, timeline, comparison, data map, macro, interior view, test, reconstruction) — no fixed «3D model + arrow + label» template. On-screen text stays short and complementary. Sound off, the pictures alone must tell what happens (`mute test`, docs/01 §21).
 **4b.6 Nothing is "unshowable" — strict Anti-Toy Asset Hierarchy (v1.7).** Take the first that fits:
 1. Real verified **GLB/glTF 3D model** (`vx.py model`, with embedded PBR maps / skeletal animation via `AnimationMixer` when available), OR an approved hero asset (`VXS.*` for phone/chip/wafer/crystalPuller/lens).
 2. **Real-world photographic / 2.5D editorial plate** (`vx.py photo` / `img` with verified licence) mounted on layered depth planes with parallax camera move, rim light, and subtle HUD/shader overlay.
@@ -120,7 +126,8 @@ A hook that claims anything is a fact: it needs an F-row (§3). NEVER promise wh
 4. Custom procedural 3D **ONLY for engineered/geometric hardware** (slabs, machined housings, lenses, boards, cables) built with bevels/lathe + ≥ 3 PBR material zones + normal/roughness maps.
 **FORBIDDEN FOR HERO SHOTS:** `lib/procedural/figure.js`, `lib/procedural/animals.js`, toon outlines, and building humans, hands, faces, organs, animals, or complex vehicles out of raw `Sphere`/`Cylinder`/`Box` primitives. If no realistic GLB exists, pivot to a dramatic silhouette, glass/hologram bust, macro detail, or 2.5D photo plate — NEVER a toy stick-figure.
 **4b.7 Tone follows the subject.** Accidents, illness, death, war: calm, factual, no hype words, no playful SFX, no shock hook.
-**4b.8 SCENARIO GATE (v1.6): locked checkpoints + `$X script $P` → SCRIPT OK.** Do NOT rush from facts to `story.js` in one burst; stop at (1) Concept (`so-what` + `spine` + 3 hooks), (2) Mute Test (`V0..Vn` with `A → B` state change), (3) Visual frame (`qa/look_sheet.jpg`). Replace vague 1–5 self-scores with binary evidence in `brief.md` (`evidence check`: ≥ 3 hero details, exact ~15 s turn, zero decoration-only shots) AND a separate strict-editor critic pass (`critic flaws`: list ≥ 3 real weaknesses and how each was fixed) before TTS.
+**4b.8 SCENARIO GATE (v1.6; v2.0 adds the checklist): locked checkpoints + `$X script $P` → SCRIPT OK.** Do NOT rush from facts to `story.js` in one burst; stop at (1) Concept (`so-what` + `spine` + 3 hooks), (2) Mute Test (`V0..Vn` with `A → B` state change), (3) Visual frame (`qa/look_sheet.jpg`). Replace vague 1–5 self-scores with binary evidence in `brief.md` (`evidence check`: ≥ 3 hero details, exact ~15 s turn, zero decoration-only shots) AND a separate strict-editor critic pass (`critic flaws`: list ≥ 3 real weaknesses and how each was fixed) before TTS. The scenario is ready for production only when all **15 items of the acceptance checklist** pass (`docs/01 §27`); conflict priority: accuracy → viewer understanding & causal chain → narrative coherence & payoff → directing → rhythm → brevity (`docs/01 §28`).
+**4b.9 Anti-cliché & information value (v2.0; docs/01 §11–13).** These phrases are NOT information and NEVER replace the explanation: «همه‌چیز با سرعت باورنکردنی اتفاق می‌افته»، «اینجاست که جادو اتفاق می‌افته»، «اما ماجرا به همین‌جا ختم نمی‌شه»، «این فناوری دنیا رو متحول کرده»، «پشت این اتفاق یک الگوریتم پیچیده وجود داره»، «همه‌چیز به شکلی هوشمندانه پردازش می‌شه»، «فکرش رو بکن!»، «شاید باورت نشه اما…»، «این فقط نوک کوه یخه»، «و این دقیقاً چیزیه که اون رو خاص می‌کنه» — allowed only when a concrete fact, evidence or real change follows. Every sentence must add information (new fact, clearer mechanism, causal link, fixed misconception, changed expectation, or needed for the next shot) or be cut. Surprise comes from the technical fact itself: «عجیب»، «خفن»، «انقلابی»، «فوق‌العاده»، «باورنکردنی» NEVER replace detail — instead show which step was removed or parallelised, which decision the system makes, or the real limit of a part.
 
 ## 5. Output format (fixed)
 
@@ -393,6 +400,14 @@ right column x > 636, y > 640: like/comment/share buttons → no labels, chips o
 14.6 FLICKER GLITCH → delete those frames + segment, re-render.
 14.7 Measured speeds: on 2-core CPU SwiftShader ≈ 2.5–4 s/frame/worker (75 s video ≈ 1.5–2 h — warn user first). On the local **RTX 4070 GPU node** (`VX_GPU=1`, `VX_ANGLE=d3d11`, `VX_SS=1.5`, `VX_FAST_SS=1`, `VX_NVENC=0`, `--workers 6`), full 1.5× supersampled videos render at **~44–73 fps** (~1 min total for a 60–70 s video). Do NOT dumb down geometry, shadows, PBR maps, or shaders when rendering on the GPU node — keep visual quality high while respecting `VRAM` (~6.5 GB peak at 6 workers on 8 GB) and all QA gates.
 
+## 14b. Remote render on the owner's GPU node — MUST (v2.0)
+
+The 2026-12-25 field runs showed agents not naming themselves on the remote render server, not reporting file sizes and becoming lazy. These three rules are **MUST** (owner decision, 2026-12-26) and apply to every remote render (Pinggy session URL + token; the server queues requests FIFO and logs by agent name).
+
+**14b.1 Agent identity (MUST).** EVERY request to the remote render server — `/ping`, `/upload`, `/run`, `/job`, `/redo`, `/file` — MUST send the header `X-Agent-Name: <AgentName>` with the agent's REAL name (e.g. `Pick`, `Muse`, `hark1` …) — NEVER empty, NEVER the placeholder `Agent`. The same name MUST also be stated in the work report and status message: `agent: <AgentName>`. The bundled client reads it from `--agent <Name>` / env `VX_AGENT_NAME` and refuses to run without it (`tools/remote-render/vxr.py`); a hand-written client sets the same header on every request and puts `"agent": "<AgentName>"` in the `/run` payload.
+**14b.2 Slim the zip + report exact sizes (MUST).** BEFORE uploading the render zip: delete temporary/intermediate raw audio files, duplicate `.glb` files (when the bundled `.glb.js` exists), and QA/python caches (`qa/`, `__pycache__/`, `*.pyc`, `out/`), so the zip is as small as it should be (§14.3; `vxr.py upload` already skips `out/`, `qa/` and `final/*.mp4`). The agent MUST MEASURE and state in the final report AND the live status message: the exact uploaded zip size (in MB), the exact final `mp4` size (in MB), and the render duration (start → frames/encode/assemble done). No guessed numbers — read them from the file (`ls -l` / `os.path.getsize`) and the job log (`elapsed`).
+**14b.3 Anti-Laziness Gate (MUST).** An agent has NO right to skip or weaken any gate (`verify`, `script`, `look`, `check`, `preview`, `motion`) or any model optimisation (`gltfpack`/meshopt/WebP slimming, `N8AO` AO, `VXS.*` hero assets, `VXS.explode`/`ghost`, PBR maps) for speed or convenience, and NEVER writes shallow or unsourced text/en-numbers. If a gate fails, fix the cause and re-run it. Reporting a gate as passed without running and looking at it is a NEVER (§17).
+
 ---
 
 ## 15. Quality gates (all MUST pass; scripts are necessary, not sufficient)
@@ -436,7 +451,7 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 16.2b Instagram caption in its own separate plain-text bubble/message with **no extra intro or outro text** (ready to copy). Its **first line MUST be very short** (short topic title + 1 emoji) so it does not cover the Reels video view.
 16.2c YouTube Shorts caption/title (**maximum 100 characters**) in its own separate plain-text bubble/message with **no extra intro or outro text** (ready to copy).
 16.3 `final/CREDITS.md`: models, HDRI, photos, music + licence, voice model + voice, font, engine, SFX, fact sources.
-16.4 Report honestly: TTS model actually used, music source/licence, duration, render time, which gates passed, which frames were looked at, and what was NOT verified (e.g. nobody listened to the audio).
+16.4 Report honestly: agent name (`agent: <AgentName>`, §14b.1), uploaded zip size in MB, final mp4 size in MB, render duration (§14b.2), TTS model actually used, music source/licence, duration, which gates passed, which frames were looked at, and what was NOT verified (e.g. nobody listened to the audio).
 
 ---
 
@@ -452,6 +467,8 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 - NEVER a female voice; NEVER music without a verified CC0 licence (or procedural).
 - NEVER text inside Instagram's UI zones; NEVER a hero object overlapping the brand.
 - NEVER two render commands at once.
+- NEVER call the remote render server without `X-Agent-Name: <real agent name>`; NEVER report a remote render without the measured zip size, mp4 size and render time (v2.0, §14b).
+- NEVER skip a gate or model optimisation for speed or convenience (Anti-Laziness Gate, §14b.3).
 - NEVER load a UI vendor lib the video does not use, NEVER turn UI panels into full-frame slides, NEVER count up a chart number (§6c / §6b.7).
 - NEVER claim quality, sync or a gate you did not run and look at.
 - NEVER build files before the owner says start for the current topic.

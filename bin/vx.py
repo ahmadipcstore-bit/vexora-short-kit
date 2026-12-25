@@ -301,7 +301,7 @@ def _has_qword(text, qw):
     return bool(re.search(r'(?<![\w\u200c])' + re.escape(p) + r'(?![\w\u200c])', text))
 QWORDS = ['میلیون', 'میلیارد', 'هزار', 'درصد', 'نصف', 'نیم', 'یک‌چهارم', 'یه‌چهارم', 'چهارم', 'دو برابر', 'سه برابر', 'دوبرابر', 'ثانیه', 'سال', 'متر', 'میکرون', 'نانو']
 def script_report(N, brief, cta=None):
-    """SCENARIO GATE, mechanical part (SKILL §4b.8) → (fails, warns)"""
+    """SCENARIO GATE, mechanical part (SKILL §4b.8, docs/01 v2.0) → (fails, warns)"""
     plain = lambda s: re.sub('[\u064B-\u065F\u0670]', '', s)
     fails, warns = [], []
     if not N: return ['narration.js is empty'], warns
@@ -310,11 +310,14 @@ def script_report(N, brief, cta=None):
     if not 30 <= sec <= 180: fails.append(f'estimated speech {sec:.0f}s, outside 30–180s')
     hook = plain(N[0])
     if re.match(r'\s*(سلام|درود|امروز|در این ویدیو|تو این ویدیو|می.?خوایم|می.?خواهیم|بریم)', hook): fails.append('hook starts with a greeting or intro')
-    if words[0] > 14: fails.append(f'hook has {words[0]} words (max 14)')
+    # v2.0 (SKILL §4.3 / §4.6): the unit is a semantic/narrative beat, NOT a word count — no hard word limit.
+    # Warnings only; the 1:1 NARR[i] <-> V<i> mapping is checked below.
+    if words[0] > 24: warns.append(f'hook has {words[0]} words — a hook should land in one breath')
     for i, n in enumerate(words):
         if i == cta: continue
-        if n > 17: fails.append(f'sentence {i}: {n} words (max 17)')
-        elif n < 5: warns.append(f'sentence {i}: only {n} words')
+        if n > 30: warns.append(f'item {i}: {n} words — check that it still reads as one beat')
+        elif n < 4: warns.append(f'item {i}: only {n} words')
+        if re.search(r'[A-Za-z]', N[i]): fails.append(f'narration item {i} contains Latin script — write it in Persian letters for TTS (§4.6)')
         if re.search(r'(می.?باشد|گردید|نمود|می.?نماید)', plain(N[i])): warns.append(f'sentence {i}: bookish wording')
     miss = [w for w in ('لایک', 'کامنت', 'فالو', 'وکسورا') if w not in plain(N[-1])]
     if miss: fails.append('CTA (last sentence) is missing: ' + '، '.join(miss))

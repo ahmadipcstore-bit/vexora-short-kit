@@ -1,4 +1,4 @@
-# vexora-short (v1.9.0, 2026-12-25)
+# vexora-short (v2.0.0, 2026-12-26)
 
 Short cinematic 3D Instagram videos for **VEXORA** (@vexora_ir_). Read `SKILL.md` first (hard rules + doc map).
 
@@ -33,6 +33,11 @@ styles/   99 Lemo-Opuscar visual styles (STYLE.md + README index + index.json, t
 vendor/   lesson-video/bin/lv.py · world-video/bin/{ingest.py, assets.py}  (copied; the kit needs no sibling toolkit)
 examples/phone_camera/   v1.3 reference project (story.js, brief.md, narration.js, timing.js, prep_textures.py — predates v1.4/v1.5 vx_studio/vx_devices/Scenario; no final mp4 shipped)
 ```
+
+## v2.0.0 (2026-12-26)
+- **Scenario standard v2** (`docs/01-questions-and-script.md`, `SKILL.md §4`/`§4b`): expert technology tone, semantic-beat units instead of the old 8–17-word rule, 10 depth questions, causal chain «ورودی ← سازوکار ← گلوگاه ← پیامد», anti-cliché rules, 1:1 `NARR[i]` ↔ `V<i>`, Persian-only narration for TTS, full calibration sample, 15-item acceptance checklist.
+- **Remote render MUST rules** (`SKILL.md §14b`, `docs/07-render-qa.md`): `X-Agent-Name: <AgentName>` on every request + name in the report; slim the zip (raw audio, duplicate `.glb`, caches) and report exact zip MB / mp4 MB / render time; Anti-Laziness Gate (no skipping gates or model optimisation).
+- **CLI:** `vx.py script` no longer fails on sentence word count (warnings only) and fails on Latin script in narration; `tools/remote-render/vxr.py` sends `X-Agent-Name` (needs `--agent <Name>` or `VX_AGENT_NAME`); `templates/brief.md` Scenario fields extended.
 
 ## v1.9.0 (2026-12-25)
 - **99 Lemo-Opuscar styles** (`styles/<slug>/STYLE.md`, 15-category `styles/README.md`, `styles/index.json`, `styles/NOTICE.md`): text-only integration, no demo media; VEXORA hard rules always override (SKILL §6d).

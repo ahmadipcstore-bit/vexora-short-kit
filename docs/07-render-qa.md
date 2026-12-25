@@ -32,7 +32,14 @@ Never let a moving object (particles, photons) pass within ≈.5 units of the ca
 If `motion` reports FLICKER GLITCH, delete those JPEGs (and the `out/segs/s<300·k>.mp4` covering them) and re-render.
 If you change the story after frames exist, delete the frames of the affected time range (`out/frames/NNNNNN.jpg`, frame = t×30).
 
+## Remote render on the owner's GPU node — MUST (v2.0)
+
+Applies to every remote render through the owner's PC (Pinggy session URL + token; the server queues requests FIFO and logs by agent name). See `SKILL.md §14b`.
+
+1. **Agent identity — MUST.** Every HTTP request to the render server (`/ping`, `/upload`, `/run`, `/job`, `/redo`, `/file`, …) MUST carry the header `X-Agent-Name: <AgentName>` with the agent's REAL name (e.g. `Pick`, `Muse`, `hark1` …) — NEVER empty, NEVER `Agent`. Put the same name in the `/run` payload (`"agent": "<AgentName>"`) and state it in the work report and the live status message (`agent: <AgentName>`). The bundled client `tools/remote-render/vxr.py` takes the name from `--agent <Name>` or env `VX_AGENT_NAME` and refuses to send a request without it.
+2. **Slim before upload, then report exact sizes — MUST.** Before zipping the project for the render server, remove temporary/intermediate raw audio files, duplicate `.glb` files (when the `.glb.js` bundle exists — the server only needs one of the two) and QA / Python caches (`qa/`, `__pycache__/`, `*.pyc`, `out/`). `vxr.py upload` already leaves out `out/`, `qa/` and `final/*.mp4`; delete the rest by hand. Then MEASURE and report — in the final report and in the live status message — the exact uploaded zip size (MB), the exact final `mp4` size (MB) and the render duration (frames/encode/assemble, from job `elapsed` or wall clock). Never guess these numbers.
+3. **Anti-Laziness Gate — MUST.** NEVER skip, shorten or weaken a gate (`verify`, `script`, `look`, `check`, `preview`, `motion`) or a model optimisation (`gltfpack`/meshopt/WebP GLB slimming, `N8AO`, `VXS.*` hero assets, `VXS.explode`/`ghost`, PBR maps) for speed or convenience. NEVER write shallow or unsourced text or invented numbers. A gate that did not run and get looked at is not passed.
+
 ## Delivery
 `deliver` writes `final/<slug>_cover.jpg` (frame 0 rendered at 720×1280, JPEG q95; also `$X cover $P`), `final/<slug>_narration.txt` (one plain block) and `final/CREDITS.md` (models, HDRI, photos, music + licence, voice
-model/voice, font, engine, SFX, fact sources). Report honestly: TTS model used, music source/licence, duration, render time,
-what was verified (gates + looked-at frames) and what was not (e.g. no human listened to the audio).
+model/voice, font, engine, SFX, fact sources). Report honestly: **agent name**, **uploaded zip size (MB)**, **final mp4 size (MB)**, **render duration**, TTS model used, music source/licence, duration, what was verified (gates + looked-at frames) and what was not (e.g. no human listened to the audio).
