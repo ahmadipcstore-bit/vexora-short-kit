@@ -1,0 +1,1075 @@
+#!/usr/bin/env python3
+"""vexora-short CLI — short, standalone, cinematic 3D Instagram videos for VEXORA (@vexora_ir_). 720×1280 · 30 fps · H.264 CRF 24 · AAC 128k.
+
+Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
+  doctor                         python deps, chromium, ffmpeg, whisper, Gemini key/models, asset + music sources
+  new <proj> [--slug s]          project from templates/project (+ lib, brand files, SFX)
+  ingest <proj> <input> [--as extra] [--title T]   html | url | pdf | txt | '-'  → src/source.txt (+ extra_*.txt)
+  verify <proj>                  FACT GATE: facts.md quotes ⊂ sources, every content sentence covered, numbers/quantity words ⊂ facts
+  photo <proj> polyhaven:<hdri-id> [--crop x0,y0,x1,y1] [--name n] [--w 1024]   CC0 photo (tonemapped HDRI crop) → assets/img + WV_IMG
+  img <proj> <file> --name n --license L --author A --source URL                any local image → WV_IMG (licence recorded)
+  hdri <proj> <polyhaven-id>     CC0 HDRI for lighting (→ vendor assets.py hdri)
+  model <proj> "<query>" | polyhaven:<id> [--name n]   CC0 model (→ vendor assets.py get)
+  tts <proj> [--model M] [--voice V]   ONE Gemini call for the whole narration (+ style prompt); fallback chain on quota; cached
+  align <proj>                   whisper word timestamps → timing.js (VX_TIMING: per-sentence start/end + per-word times)
+  check <proj>                   page loads, no JS errors / CUE MISSING, COVER GATE (cover present, title fits, 1st word 0.5–0.61 s),
+                                 BEAT GATE, CAMERA GATE, LABEL (clamp + LABEL SIZE ≥ 22 px) + SAFE-ZONE GATE, subtitle fit
+  script <proj>                    SCENARIO GATE: hook, sentence length, CTA, brief.md Scenario + visual rows
+  look <proj>                      LOOK GATE: one still per sentence + burnt-out / empty-frame check → qa/look_sheet.jpg
+  still <proj> t [t ...] [--scale s]     PNG stills → qa/still_<t>.png
+  beatstills <proj> [--budget 100]       still at every beat (+0.45 s) → qa/beats/ + contact sheets (resumable)
+  preview <proj> [--fps 2] [--scale .5] [--budget 100]   low-res preview frames (resumable) → qa/preview + PRE-RENDER MOTION,
+                                 HAZE and LOGO-ZONE gates
+  music <proj> oga:<opengameart-slug> | gen [--seed n] [--bpm b]   CC0 track (licence verified on the page) or procedural ambient
+  mix <proj>                     voice (loudnorm) + music (ducked under the voice) + SFX cue sheet → audio/mix.wav
+  chunk <proj> [--budget 100] [--workers 2]   render the next missing frames (JPEG, resumable); repeat until FRAMES DONE
+  encode <proj> [--budget 100]   encode finished 300-frame segments (CRF from META, default 24, preset slow); repeat until ENCODE DONE
+  assemble <proj>                concat + AAC 128k → final/<slug>.mp4 ; duration / sync / format gates
+  motion <proj> [--video f]      POST-RENDER MOTION GATE on the mp4 (content area must change within every 2-s window) + FLICKER GATE (glitch frames)
+                                 + HAZE GATE (milky / washed-out frames) + LOGO-ZONE GATE (scene intruding in the brand box)
+  cover <proj>                   frame 0 (the 15-frame cover) → final/<slug>_cover.jpg (720×1280, JPEG q95) — also run by deliver
+  frames <proj> t [t ...]        frames extracted from the FINAL mp4 → qa/final_<t>.png (+ contact sheet)
+  deliver <proj>                 final/<slug>_cover.jpg + final/<slug>_narration.txt + final/CREDITS.md + summary
+  pack <out.zip> [--lite]        zip the kit (no frames / segments / caches; example keeps src, brief, facts, final mp4 optional);
+                                 --lite: whole kit except examples/*, plus the example's text files only
+Env: GEMINI_API_KEY (outside Hark), VX_GPU=1 (local GPU flags), VX_CHANNEL=chromium.
+"""
+import io
+import sys, os, re, json, glob, time, math, shutil, base64, hashlib, asyncio, subprocess, difflib, urllib.request, urllib.error, zipfile, datetime
+
+KIT = os.environ.get('VX_KIT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VEND = f'{KIT}/vendor'
+sys.path.insert(0, f'{VEND}/lesson-video/bin')
+import lv  # noqa: E402  vendored copy of lesson-video/bin/lv.py (helpers only: sh, dur, _onset, _norm)
+
+W, H, FPS, SR, SEG = 720, 1280, 30, 48000, 300
+COVER_S = 0.5                       # §10.0: frames 0–14 = cover; story event + first word at 0.5 s (first word ≤ 0.61 s)
+FIRST_WORD_MAX = 0.61
+LABEL_MIN_PX = 22                   # §15b L6
+# HAZE GATE (§6.8, §15b L4), luma 0–255 of the content box y 250–880. A frame is MILKY when std < HAZE_STD and mean > HAZE_MEAN;
+# the gate FAILS when milky frames last ≥ HAZE_RUN s (transition flashes are shorter). Calibrated on examples/phone_camera
+# (final mp4, 746 frames @10 fps): content mean 32–222, std 10–82; the only frames with std < 24 & mean > 130 are the four
+# VX.flash dives (4.8 s, 18.8 s, 43.9 s, 64.5 s), each ≤ 0.5 s → pass. A whole washed-out scene (sand_to_chip 99.9999999 %) → fail.
+HAZE_MEAN, HAZE_STD, HAZE_RUN = 130.0, 24.0, 0.6
+# LOGO-ZONE GATE (§8.2, §8.6, §15b L5): brand box x 180–540, y 165–250 MINUS the logo's own footprint x 233–469, y 168–236.
+# Per frame: share of those pixels that are bright (> 170) AND far from the zone's median (> 60) = "intrusion"; frames whose
+# zone median > 170 (white flash) are skipped (the HAZE gate owns them). FAIL when intrusion ≥ ZONE_FAIL for ≥ ZONE_RUN s,
+# WARN (look at those times) when ≥ ZONE_WARN for ≥ ZONE_RUN s. Calibrated on examples/phone_camera (final mp4 @5 fps):
+# longest-lasting level 0.25–0.30 (1.4–2.6 s, the phone's lit rim under the logo), single-frame peak 0.45 → FAIL 0.30 (for ≥ 0.6 s).
+# WARN 0.20 lists 5 runs there (1.2 s phone rim, 6.4 s lens light rays, 11.2 s, 20.4 s, 37.0 s) = the frames to LOOK at.
+# Limit: thin rods/beams (< ~20–30 % of the zone) do not reach FAIL; they show up in the WARN list → look at those frames.
+ZONE = (180, 165, 540, 250); LOGO_BOX = (233, 168, 469, 236)
+ZONE_BRIGHT, ZONE_DIFF, ZONE_FAIL, ZONE_WARN, ZONE_RUN = 170, 60, 0.30, 0.20, 0.6
+TTS_CHAIN = ['gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts']        # user decision; gemini-3.1-flash-tts-preview via --model
+MALE = lv.MALE_VOICES
+sh, dur = lv.sh, lv.dur
+
+def js(d, var, files=('meta.js', 'narration.js', 'timing.js')):
+    fs = ' '.join(f"require({json.dumps(os.path.join(d, f).replace(os.sep, '/'))});" for f in files if os.path.exists(os.path.join(d, f)))
+    out = subprocess.run(['node', '-e', f"global.window={{}};{fs}console.log(JSON.stringify(window.{var}||null))"], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    return json.loads(out or 'null')
+def meta(d): return js(d, 'META') or {}
+def narr(d): return js(d, 'NARR') or []
+def slug(d): return meta(d).get('slug') or os.path.basename(os.path.abspath(d))
+
+# ---------------------------------------------------------------- browser
+def launch_args():
+    a = ['--allow-file-access-from-files', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox']
+    if os.environ.get('VX_GPU'): a += ['--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu', '--use-gl=angle', '--use-angle=' + os.environ.get('VX_ANGLE', 'vulkan')]
+    return a
+async def browser(p):
+    kw = {'args': launch_args()}
+    if os.environ.get('VX_CHANNEL'): kw['channel'] = os.environ['VX_CHANNEL']
+    return await p.chromium.launch(**kw)
+async def page(d, fn, scale=1.0):
+    from playwright.async_api import async_playwright
+    async with async_playwright() as p:
+        br = await browser(p)
+        pg = await br.new_page(viewport={'width': round(W * scale), 'height': round(H * scale)})
+        errs, warns = [], []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.on('console', lambda m: warns.append(m.text) if m.type in ('warning', 'error') else None)
+        await pg.goto(__import__('pathlib').Path(os.path.abspath(d), 'index.html').as_uri() + f'?render&scale={scale}', timeout=180000)
+        await pg.evaluate('window.READY')
+        r = await fn(pg)
+        await br.close()
+        return r, errs, warns
+
+# ---------------------------------------------------------------- new / sync
+def ss_of(d):
+    """supersampling factor: frames are rendered at ss× and downscaled to 720×1280 (META.ss or VX_SS, 1–2, default 1.5)"""
+    return min(2.0, max(1.0, float(os.environ.get('VX_SS') or meta(d).get('ss') or 1.5)))
+def save_down(png_b64, fn):
+    from PIL import Image
+    im = Image.open(io.BytesIO(base64.b64decode(png_b64))).convert('RGB')
+    if im.size != (W, H): im = im.resize((W, H), Image.LANCZOS)
+    im.save(fn, 'JPEG', quality=95, subsampling=0)
+def sync_lib(d):
+    shutil.copytree(f'{KIT}/lib', f'{d}/lib', dirs_exist_ok=True)
+    os.makedirs(f'{d}/lib/brand', exist_ok=True)
+    for f in ['vexora_mark_240.png', 'vexora_full_640.png']: shutil.copy(f'{KIT}/assets/brand/{f}', f'{d}/lib/brand/{f}')
+def cmd_new(d, o):
+    if os.path.exists(f'{d}/index.html'): raise SystemExit('project exists: ' + d)
+    shutil.copytree(f'{KIT}/templates/project', d, dirs_exist_ok=True); sync_lib(d)
+    for s in ['audio', 'out', 'final', 'qa', 'src', 'assets/img']: os.makedirs(f'{d}/{s}', exist_ok=True)
+    m = open(f'{d}/meta.js', encoding='utf-8').read(); m = re.sub(r"slug: '[^']*'", f"slug: '{o.get('slug') or os.path.basename(d)}'", m); open(f'{d}/meta.js', 'w', encoding='utf-8').write(m)
+    if not os.path.exists(f'{d}/brief.md'): shutil.copy(f'{KIT}/templates/brief.md', f'{d}/brief.md')
+    if not os.path.exists(f'{d}/src/facts.md'): shutil.copy(f'{KIT}/templates/facts.md', f'{d}/src/facts.md')
+    print('created', d)
+
+# ---------------------------------------------------------------- facts gate
+def fnorm(s):
+    import unicodedata
+    s = unicodedata.normalize('NFKC', s)
+    for a, b in [('ي', 'ی'), ('ك', 'ک'), ('ة', 'ه'), ('ۀ', 'ه'), ('\u200c', ' '), ('\u00a0', ' '), ('–', '-'), ('—', '-'), ('’', "'"), ('“', '"'), ('”', '"')]: s = s.replace(a, b)
+    s = s.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789'))
+    return re.sub(r'\s+', ' ', s).strip().lower()
+def _qnorm(s):
+    import unicodedata
+    s = unicodedata.normalize('NFKC', s)
+    for a, b in [('ي', 'ی'), ('ك', 'ک'), ('ة', 'ه'), ('ۀ', 'ه'), ('\u00a0', ' '), ('–', '-'), ('—', '-'), ('’', "'"), ('“', '"'), ('”', '"')]: s = s.replace(a, b)
+    s = s.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789'))
+    return re.sub(r'\s+', ' ', s).strip().lower()
+def _has_qword(text, qw):
+    p = _qnorm(qw)
+    return bool(re.search(r'(?<![\w\u200c])' + re.escape(p) + r'(?![\w\u200c])', text))
+QWORDS = ['میلیون', 'میلیارد', 'هزار', 'درصد', 'نصف', 'نیم', 'یک‌چهارم', 'یه‌چهارم', 'چهارم', 'دو برابر', 'سه برابر', 'دوبرابر', 'ثانیه', 'سال', 'متر', 'میکرون', 'نانو']
+def script_report(N, brief, cta=None):
+    """SCENARIO GATE, mechanical part (SKILL §4b.8) → (fails, warns)"""
+    plain = lambda s: re.sub('[\u064B-\u065F\u0670]', '', s)
+    fails, warns = [], []
+    if not N: return ['narration.js is empty'], warns
+    cta = len(N) - 1 if cta is None else cta
+    words = [len(s.split()) for s in N]; sec = sum(words) / 2.9
+    if not 30 <= sec <= 180: fails.append(f'estimated speech {sec:.0f}s, outside 30–180s')
+    hook = plain(N[0])
+    if re.match(r'\s*(سلام|درود|امروز|در این ویدیو|تو این ویدیو|می.?خوایم|می.?خواهیم|بریم)', hook): fails.append('hook starts with a greeting or intro')
+    if words[0] > 14: fails.append(f'hook has {words[0]} words (max 14)')
+    for i, n in enumerate(words):
+        if i == cta: continue
+        if n > 17: fails.append(f'sentence {i}: {n} words (max 17)')
+        elif n < 5: warns.append(f'sentence {i}: only {n} words')
+        if re.search(r'(می.?باشد|گردید|نمود|می.?نماید)', plain(N[i])): warns.append(f'sentence {i}: bookish wording')
+    miss = [w for w in ('لایک', 'کامنت', 'فالو', 'وکسورا') if w not in plain(N[-1])]
+    if miss: fails.append('CTA (last sentence) is missing: ' + '، '.join(miss))
+    def field(name):
+        m = re.search(r'^- ' + re.escape(name) + r'[^:\n]*:[ \t]*(\S.*)$', brief, re.M); return m.group(1) if m else ''
+    for k in ('topic type', 'shape', 'spine', 'so-what', 'H1', 'H2', 'H3', 'chosen hook', 'loop', 'mute test', 'evidence check', 'critic flaws'):
+        if not field(k): fails.append(f'brief.md Scenario: «{k}» is empty')
+    mt = field('mute test')
+    if mt and len(mt.split()) < 10: warns.append('brief.md Scenario: «mute test» is very short (< 10 words) — describe the full sound-off process')
+    cf = field('critic flaws')
+    if cf and len(cf.split()) < 8: warns.append('brief.md Scenario: «critic flaws» looks thin — name at least 3 concrete flaws and how they were fixed')
+    sc_raw = field('scores')
+    if sc_raw:
+        sc = [int(x) for x in re.findall(r'(?<!\d)[1-5](?!\d)', sc_raw)]
+        if sc and min(sc) < 4: fails.append('scenario self-score below 4: rewrite the script')
+    for i in range(len(N)):
+        if i == cta: continue
+        if not re.search(r'^\|\s*V' + str(i) + r'\s*\|[^|\n]*\S[^|\n]*\|[^|\n]*\S[^|\n]*\|[^|\n]*\S[^|\n]*\|', brief, re.M):
+            fails.append(f'brief.md: no complete visual row V{i} (object + action + A→B state change)')
+    return fails, warns
+def cmd_script(d):
+    brief = open(f'{d}/brief.md', encoding='utf-8').read() if os.path.exists(f'{d}/brief.md') else ''
+    N = narr(d); fails, warns = script_report(N, brief, meta(d).get('ctaIndex'))
+    for w in warns: print('warn:', w)
+    for f in fails: print('FAIL:', f)
+    print('SCRIPT PROBLEMS' if fails else 'SCRIPT OK', f'({len(N)} sentences, ≈{sum(len(s.split()) for s in N) / 2.9:.0f}s)'); return not fails
+def cmd_verify(d):
+    src = ''
+    for f in sorted(glob.glob(f'{d}/src/*.txt')):
+        if os.path.basename(f) == 'source.txt' or os.path.basename(f).startswith('extra_'): src += '\n' + open(f, encoding='utf-8').read()
+    S = fnorm(src); ok = True
+    rows = [[x.strip() for x in l.strip().strip('|').split('|')] for l in open(f'{d}/src/facts.md', encoding='utf-8').read().splitlines() if re.match(r'^\|\s*[FR]\d', l)]
+    N = narr(d); m = meta(d); cta = m.get('ctaIndex', len(N) - 1); covered = set(); claims = ''; claims_raw = ''
+    for r in rows:
+        if len(r) < 4: print('BAD ROW', r); ok = False; continue
+        fid, sents, claim, quote = r[0], r[1], r[2], r[3]
+        for x in re.findall(r'\d+', sents): covered.add(int(x))
+        claims += ' ' + fnorm(claim); claims_raw += ' ' + claim
+        if fid.startswith('R'): print(f'ok {fid} (rhetorical / no factual claim)'); continue
+        q = fnorm(quote.strip('"«»'))
+        parts = [p.strip() for p in re.split(r'\s*(?:\.\.\.|…)\s*', q) if p.strip()]
+        miss = [p for p in parts if p not in S]
+        if not parts: print('EMPTY QUOTE', fid); ok = False
+        elif miss: print(f'NOT IN SOURCE {fid}: {miss[0][:100]!r}'); ok = False
+        else: print(f'ok {fid}')
+    for i, t in enumerate(N):
+        if i == cta: continue
+        if i not in covered: print(f'SENTENCE {i} NOT COVERED by any facts row (add F-row with a quote, or R-row if it states no fact): {t[:60]}'); ok = False
+        nt = fnorm(t)
+        qt = _qnorm(t)
+        claims_num = re.sub(r'(?<=\d),(?=\d{3}\b)', '', claims)
+        for x in re.findall(r'\d+(?:[.,]\d+)?', nt):
+            xn = re.sub(r'(?<=\d),(?=\d{3}\b)', '', x)
+            if xn not in claims_num and x not in claims: print(f'NUMBER NOT IN FACTS: {x} in sentence {i}'); ok = False
+        claims_q = _qnorm(claims_raw)
+        for qw in QWORDS:
+            if _has_qword(qt, qw) and not _has_qword(claims_q, qw) and fnorm(qw) not in claims: print(f'QUANTITY WORD NOT IN FACTS: «{qw}» in sentence {i}'); ok = False
+    print('VERIFY', 'OK' if ok else 'PROBLEMS', f'({len(rows)} rows, {len(N)} sentences)'); return ok
+
+# ---------------------------------------------------------------- images / assets
+def write_img_js(d, name, path):
+    b = open(path, 'rb').read(); jsf = f'{d}/assets/img/{name}.js'
+    open(jsf, 'w', encoding='utf-8').write(f"(window.WV_IMG=window.WV_IMG||{{}})[{json.dumps(name)}]='{base64.b64encode(b).decode()}';\n")
+    idx = f'{d}/assets/vx_index.js'; cur = []
+    if os.path.exists(idx):
+        mm = re.search(r'VX_ASSET_FILES=(\[.*?\]);', open(idx, encoding='utf-8').read(), re.S); cur = json.loads(mm.group(1)) if mm else []
+    rel = f'assets/img/{name}.js'
+    if rel not in cur: cur.append(rel)
+    open(idx, 'w', encoding='utf-8').write('window.VX_ASSET_FILES=' + json.dumps(cur) + ';\n')
+def add_credit(d, kind, name, entry):
+    p = f'{d}/assets/vx_credits.json'; c = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+    c.setdefault(kind, {})[name] = entry; json.dump(c, open(p, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+def cmd_photo(d, ident, o):
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    if not ident.startswith('polyhaven:'): raise SystemExit('photo: use polyhaven:<hdri-id> (CC0) or `img` for a local file')
+    i = ident.split(':', 1)[1]
+    UA = {'User-Agent': 'Mozilla/5.0 vexora-short/1.0'}
+    f = json.load(urllib.request.urlopen(urllib.request.Request(f'https://api.polyhaven.com/files/{i}', headers=UA), timeout=40))
+    url = f['tonemapped']['url']; cache = os.path.expanduser('~/.cache/vexora-short'); os.makedirs(cache, exist_ok=True)
+    fn = f'{cache}/{i}_tonemapped.jpg'
+    if not os.path.exists(fn):
+        open(fn + '.part', 'wb').write(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=300).read()); os.replace(fn + '.part', fn)
+    im = Image.open(fn).convert('RGB'); w, h = im.size
+    x0, y0, x1, y1 = [float(v) for v in (o.get('crop') or '0.5,0.3,0.8,0.6').split(',')]
+    c = im.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h)))
+    tw = int(o.get('w', 1024)); c = c.resize((tw, round(c.height * tw / c.width)), Image.LANCZOS)
+    name = o.get('name') or 'photo'; out = f'{d}/assets/img/{name}.jpg'; os.makedirs(os.path.dirname(out), exist_ok=True); c.save(out, quality=92)
+    write_img_js(d, name, out)
+    add_credit(d, 'images', name, {'title': f'{i} (tonemapped HDRI crop)', 'author': 'Poly Haven', 'license': 'CC0-1.0', 'page': f'https://polyhaven.com/a/{i}', 'file': out})
+    print('PHOTO OK', out, c.size)
+def cmd_img(d, path, o):
+    from PIL import Image
+    name = o.get('name') or os.path.splitext(os.path.basename(path))[0]
+    lic = o.get('license') or ''
+    if not re.match(r'(?i)^(cc0|public.?domain|cc-by(-\d\.\d)?|own|generated)$', lic): raise SystemExit('img: --license must be CC0 / public-domain / CC-BY / own / generated')
+    im = Image.open(path).convert('RGB'); out = f'{d}/assets/img/{name}.jpg'; os.makedirs(os.path.dirname(out), exist_ok=True); im.save(out, quality=92)
+    write_img_js(d, name, out); add_credit(d, 'images', name, {'title': name, 'author': o.get('author', '?'), 'license': lic, 'page': o.get('source', ''), 'file': out})
+    print('IMG OK', out, im.size)
+
+# ---------------------------------------------------------------- TTS (one call) + alignment
+def tts_call(text, voice, model):
+    body = {'contents': [{'parts': [{'text': text}]}], 'generationConfig': {'responseModalities': ['AUDIO'],
+            'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}}}}
+    h = {'Content-Type': 'application/json'}
+    if os.environ.get('GEMINI_API_KEY'): h['x-goog-api-key'] = os.environ['GEMINI_API_KEY']
+    req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', data=json.dumps(body).encode(), headers=h)
+    with urllib.request.urlopen(req, timeout=600) as r: dj = json.load(r)
+    part = dj['candidates'][0]['content']['parts'][0]['inlineData']
+    return base64.b64decode(part['data']), part['mimeType']
+def cmd_tts(d, model=None, voice=None):
+    m = meta(d); N = narr(d); voice = voice or m.get('voice') or 'Fenrir'
+    if voice not in MALE: raise SystemExit(f'{voice} is not a male prebuilt voice: {MALE}')
+    chain = [model] if model else ([m['ttsModel']] if m.get('ttsModel') else []) + [x for x in TTS_CHAIN if x != m.get('ttsModel')]
+    style = (m.get('style') or '').strip()
+    body = '\n'.join(N)
+    text = (style + '\n' + body) if style else body
+    os.makedirs(f'{d}/audio', exist_ok=True); log = f'{d}/audio/tts_log.json'; L = json.load(open(log, encoding='utf-8')) if os.path.exists(log) else []
+    for mdl in chain:
+        hsh = hashlib.md5((mdl + '|' + voice + '|' + text).encode()).hexdigest()
+        out = f'{d}/audio/narration_{hsh[:10]}.wav'
+        if os.path.exists(out):
+            shutil.copy(out, f'{d}/audio/narration.wav'); print('TTS cached', mdl, voice, f'{dur(out):.1f}s'); return True
+        for att in range(3):
+            try:
+                print(f'TTS call: model {mdl}, voice {voice}, {len(body.split())} words (+style prompt)', flush=True)
+                data, mime = tts_call(text, voice, mdl); L.append({'t': time.time(), 'model': mdl, 'voice': voice, 'ok': True})
+                tmp = out + '.in'; open(tmp, 'wb').write(data)
+                if 'wav' in mime.lower(): inp = ['-i', tmp]
+                else:
+                    r = re.search(r'rate=(\d+)', mime); inp = ['-f', 's16le', '-ar', r.group(1) if r else '24000', '-ac', '1', '-i', tmp]
+                sh(['ffmpeg', '-v', 'error', '-y', *inp, '-af', lv.TRIM, '-ar', str(SR), '-ac', '1', out]); os.remove(tmp)
+                shutil.copy(out, f'{d}/audio/narration.wav'); json.dump(L, open(log, 'w', encoding='utf-8'), indent=1)
+                json.dump({'model': mdl, 'voice': voice, 'style': style, 'hash': hsh}, open(f'{d}/audio/tts_used.json', 'w', encoding='utf-8'), indent=1)
+                print(f'TTS OK model {mdl} voice {voice} {dur(out):.1f}s'); return True
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode('utf-8', 'replace'); L.append({'t': time.time(), 'model': mdl, 'voice': voice, 'ok': False, 'code': e.code, 'msg': msg[:300]}); json.dump(L, open(log, 'w', encoding='utf-8'), indent=1)
+                if e.code in (404, 400): print(f'TTS {mdl}: HTTP {e.code} {msg[:300]} -> next model'); break
+                if e.code == 429:
+                    low = msg.lower()
+                    if 'per day' in low or 'perday' in low or att >= 2:
+                        print(f'TTS {mdl}: HTTP 429 quota exhausted {msg[:300]} -> next model'); break
+                    rd = re.search(r'"retryDelay":\s*"(\d+)', msg)
+                    w = int(rd.group(1)) + 3 if rd else 30
+                    print(f'TTS {mdl}: HTTP 429 rate-limited, waiting {w}s ({att + 1}/3)...', flush=True); time.sleep(w); continue
+                if e.code in (401, 403): raise SystemExit(f'AUTH ERROR {e.code}: bind the Gemini key (header x-goog-api-key) {msg[:200]}')
+                print('TTS transient', e.code, msg[:200]); time.sleep(8 * (att + 1))
+            except Exception as e:
+                print('TTS error', repr(e)[:200]); time.sleep(8 * (att + 1))
+    raise SystemExit('TTS FAILED on every model in the chain (quota?). Voice-less fallback: not allowed for VEXORA by default — tell the user.')
+
+def _windows(audio, sr=16000, target=24.0):
+    """split points at quiet moments near every `target` seconds (so whisper runs in resumable pieces)"""
+    import numpy as np
+    fr = int(.02 * sr); e = np.array([np.sqrt(np.mean(audio[i:i + fr] ** 2) + 1e-12) for i in range(0, len(audio), fr)])
+    cuts = [0]; n = len(audio) / sr
+    while n - cuts[-1] / sr > target * 1.4:
+        c = cuts[-1] / sr + target; lo, hi = int((c - 3) / .02), int((c + 3) / .02)
+        k = lo + int(np.argmin(e[lo:hi])); cuts.append(k * fr)
+    cuts.append(len(audio)); return [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1)]
+def cmd_align(d, budget=95):
+    import numpy as np
+    from faster_whisper import WhisperModel
+    t0 = time.time(); m = meta(d); N = narr(d); wav = f'{d}/audio/narration.wav'
+    if not os.path.exists(wav): raise SystemExit('run tts first')
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', wav, '-f', 's16le', '-ac', '1', '-ar', '16000', '-'], capture_output=True).stdout
+    audio = np.frombuffer(raw, np.int16).astype(np.float32) / 32768; clip = len(audio) / 16000
+    hsh = hashlib.md5(raw).hexdigest(); cf = f'{d}/audio/whisper.json'
+    C = json.load(open(cf, encoding='utf-8')) if os.path.exists(cf) else {}
+    if C.get('hash') != hsh: C = {'hash': hsh, 'win': _windows(audio), 'done': {}}
+    model = None
+    for k, (a, b) in enumerate(C['win']):
+        if str(k) in C['done']: continue
+        if time.time() - t0 > budget: json.dump(C, open(cf, 'w', encoding='utf-8')); print(f'ALIGN PARTIAL {len(C["done"])}/{len(C["win"])} windows — run align again'); return False
+        model = model or WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=os.cpu_count() or 2)
+        segs, _ = model.transcribe(audio[a:b], language=m.get('lang', 'fa'), word_timestamps=True, vad_filter=False, beam_size=1, condition_on_previous_text=False)
+        C['done'][str(k)] = [[w.word, round(a / 16000 + w.start, 3), round(a / 16000 + w.end, 3)] for sg in segs for w in (sg.words or [])]
+        json.dump(C, open(cf, 'w', encoding='utf-8')); print(f'  window {k + 1}/{len(C["win"])} ({a / 16000:.1f}–{b / 16000:.1f}s) {len(C["done"][str(k)])} words  [{time.time() - t0:.0f}s]', flush=True)
+    ac, at, ae = [], [], []
+    for k in range(len(C['win'])):
+        for w, ws, we in C['done'][str(k)]:
+            n = lv._norm(w)
+            for i, ch in enumerate(n): ac.append(ch); at.append(ws + (we - ws) * i / max(1, len(n))); ae.append(we)
+    words = [(si, w) for si, s in enumerate(N) for w in s.split() if lv._norm(w)]
+    R = ''.join(lv._norm(w) for _, w in words)
+    sm = difflib.SequenceMatcher(None, R, ''.join(ac), autojunk=False); r2a = [None] * len(R)
+    for bl in sm.get_matching_blocks():
+        for j in range(bl.size): r2a[bl.a + j] = bl.b + j
+    ratio = sum(x is not None for x in r2a) / max(1, len(R))
+    ts, te, pos = [], [], 0
+    for _, w in words:
+        n = lv._norm(w); idx = [r2a[pos + j] for j in range(len(n)) if r2a[pos + j] is not None]
+        # ignore isolated stray matches (single chars far away): need ≥ 40 % of the word's chars
+        ok_ = len(idx) >= max(1, .4 * len(n)) and (not ts or ts[-1] is None or at[idx[0]] >= ts[-1] - .3)
+        ts.append(at[idx[0]] if ok_ else None); te.append(ae[idx[-1]] if ok_ else None); pos += len(n)
+    if ratio < .5:
+        tot = max(1, len(R)); acc = 0; ts, te = [], []
+        for _, w in words: ts.append(clip * acc / tot); acc += len(lv._norm(w)); te.append(clip * acc / tot)
+    for arr in (ts, te):
+        for i in range(len(arr)):
+            if arr[i] is None:
+                prev = next((arr[j] for j in range(i - 1, -1, -1) if arr[j] is not None), None); nxt = next((arr[j] for j in range(i + 1, len(arr)) if arr[j] is not None), None)
+                arr[i] = prev if nxt is None else (nxt if prev is None else (prev + nxt) / 2)
+                if arr[i] is None: arr[i] = 0.0
+        for i in range(1, len(arr)): arr[i] = max(arr[i], arr[i - 1])
+    # spoken style prompt / junk before the first sentence -> trim it off (Gemini TTS sometimes reads the directive aloud):
+    #  (1) a leading run of ≥ 3 Latin-script words in the transcript, (2) leading matches of sentence 0 followed by a > 1.2 s jump
+    allw = [x for k in range(len(C['win'])) for x in C['done'][str(k)]]; lat = 0; fa_start = 1e9
+    for w, ws, we in allw:
+        if re.search(r'[A-Za-z]', w) and not re.search(r'[\u0600-\u06FF]', w): lat += 1; lat_end = we
+        elif re.search(r'[\u0600-\u06FF]', w):
+            if lat >= 3: fa_start = ws; break
+            lat = 0
+    n0 = len([w for w in N[0].split() if lv._norm(w)])
+    for i in range(min(n0 - 1, 6)):
+        if ts[i + 1] - ts[i] > 1.2: ts[:i + 1] = [ts[i + 1] - .25 * (i + 1 - j) for j in range(i + 1)]
+    first = ts[0]
+    if lat >= 3: first = min(max(first, lat_end + .05), fa_start)   # never cut into the first Persian word
+    trim = 0.0
+    if first > .8:   # cut just before the first STRONG onset (skips a breath) inside the junk→speech gap
+        xa = np.frombuffer(raw, np.int16).astype(np.float32) / 32768; fr16 = 320
+        en = np.array([np.sqrt(np.mean(xa[i:i + fr16] ** 2) + 1e-12) for i in range(0, len(xa), fr16)]); pk = np.percentile(en, 95)
+        k0 = int(max(0, first - .9) / .02); k1 = min(len(en) - 1, int((first + .3) / .02))
+        strong = [k for k in range(k0, k1) if en[k] > .25 * pk]
+        trim = max(0.0, (strong[0] * .02 if strong else first) - .08)
+    if trim:
+        print(f'WARN {trim:.2f}s of speech before the first sentence (style prompt read aloud) -> trimmed')
+        for arr in (ts, te):
+            for i in range(len(arr)): arr[i] = max(arr[i], first)
+    # tighten: pauses longer than META.maxPause (default .38 s) are shortened; then META.tempo (atempo, pitch kept)
+    x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{trim:.3f}', '-i', wav, '-f', 'f32le', '-ac', '1', '-ar', str(SR), '-'], capture_output=True).stdout, np.float32)
+    fr = int(.02 * SR); e = np.array([np.sqrt(np.mean(x[i:i + fr] ** 2) + 1e-12) for i in range(0, len(x), fr)])
+    quiet = e < max(1e-4, .025 * np.percentile(e, 95)); maxp = float(m.get('maxPause', .38)); keep = []; i = 0; cur = 0
+    while i < len(quiet):
+        if quiet[i]:
+            j = i
+            while j < len(quiet) and quiet[j]: j += 1
+            L = (j - i) * .02
+            if L > maxp and i > 0 and j < len(quiet):
+                keep.append((cur, i * .02 + maxp / 2)); cur = j * .02 - maxp / 2
+            i = j
+        else: i += 1
+    keep.append((cur, len(x) / SR))
+    parts = [x[int(a * SR):int(b * SR)].copy() for a, b in keep]; xf = int(.01 * SR)
+    for pp in parts:
+        if len(pp) > 2 * xf: pp[:xf] *= np.linspace(0, 1, xf); pp[-xf:] *= np.linspace(1, 0, xf)
+    y = np.concatenate(parts); starts = np.cumsum([0] + [b - a for a, b in keep])
+    def tmap(t):
+        t = t - trim
+        for (a, b), s0 in zip(keep, starts):
+            if t <= b: return s0 + max(0.0, t - a)
+        return starts[-1]
+    tempo = float(m.get('tempo', 1.0))
+    y.astype(np.float32).tofile(f'{d}/audio/_v.f32')
+    sh(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', f'{d}/audio/_v.f32', '-af', f'atempo={tempo:.4f}', '-ar', str(SR), '-ac', '1', f'{d}/audio/voice_src.wav'])
+    os.remove(f'{d}/audio/_v.f32')
+    # v1.3: the timeline starts with the 15-frame COVER (§10.0); the voice is placed at cover + META.lead (first word ≈ 0.55 s)
+    cover = float(m.get('cover', COVER_S)); clip = dur(f'{d}/audio/voice_src.wav'); lead = cover + float(m.get('lead', .03)); sents = []; k = 0
+    removed = (len(x) / SR) - len(y) / SR
+    for si, s in enumerate(N):
+        ws = []
+        for w in s.split():
+            if not lv._norm(w): continue
+            a_ = tmap(ts[k]) / tempo; b_ = max(tmap(te[k]) / tempo, a_ + .08)
+            ws.append({'w': w, 't': round(lead + a_, 3), 'e': round(lead + b_, 3)}); k += 1
+        sents.append({'s': ws[0]['t'], 'e': ws[-1]['e'], 'words': ws})
+    # snap each sentence start to the speech onset just before it (char-level alignment tends to land late)
+    yv = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{d}/audio/voice_src.wav', '-f', 'f32le', '-ac', '1', '-ar', '16000', '-'], capture_output=True).stdout, np.float32)
+    ev = np.array([np.sqrt(np.mean(yv[i:i + 320] ** 2) + 1e-12) for i in range(0, len(yv), 320)]); pk = np.percentile(ev, 95)
+    on = [k * .02 for k in range(7, len(ev)) if ev[k] > .25 * pk and max(ev[k - 7:k - 1]) < .08 * pk]   # onset after ≥ 0.12 s of near-silence
+    first_on = next((k * .02 for k in range(len(ev)) if ev[k] > .25 * pk), None)
+    if first_on is not None and (not on or on[0] > first_on): on.insert(0, first_on)
+    for i, sn in enumerate(sents):
+        t = sn['s'] - lead; c = [o for o in on if t - .6 <= o <= t + .05]
+        if c:
+            nt = round(lead + max(0.0, c[0] - .03), 3)
+            if (i == 0 or nt > sents[i - 1]['words'][-1]['t']) and nt < sn['words'][0]['t']: sn['words'][0]['t'] = nt; sn['s'] = nt
+    for i in range(len(sents) - 1): sents[i]['e'] = min(sents[i]['e'], sents[i + 1]['s'] - .02)
+    total = round(lead + clip + .6, 3)
+    open(f'{d}/timing.js', 'w', encoding='utf-8').write('window.VX_TIMING=' + json.dumps({'cover': cover, 'lead': round(lead, 3), 'trim': round(trim, 3), 'tempo': tempo, 'pauses_removed': round(removed, 3), 'voice': round(clip, 3), 'ratio': round(ratio, 3), 'total': total, 'sents': sents}, ensure_ascii=False) + ';\n')
+    for i, s in enumerate(sents): print(f'  S{i:02d} {s["s"]:6.2f}–{s["e"]:6.2f}  {len(s["words"]):2d} words  {N[i][:46]}')
+    print(f'ALIGN {"OK" if ratio >= .6 else "LOW"} ratio {ratio:.2f}, voice {clip:.2f}s (trimmed {trim:.2f}s, pauses −{removed:.2f}s, tempo {tempo}), {len(N)} sentences, content ≈ {sents[-1]["s"]:.1f}s')
+    return True
+
+# ---------------------------------------------------------------- check (gates)
+def cmd_check(d, quiet=False):
+    async def f(pg):
+        rep = await pg.evaluate('VX_REPORT()')
+        cam = await pg.evaluate("""(()=>{const out=[];for(let t=0;t<=CONTENT_END;t+=0.1){const c=VX3.camState(t);if(c)out.push([t,c.p,c.l,c.fov]);}return out})()""")
+        lab = await pg.evaluate("VXL.list.map(L=>VXL.measure(L,(Math.max(L.t0+.6,(L.t0+L.t1)/2))))")
+        subs = await pg.evaluate("""(()=>{const out=[];const el=VX.el.subs.children[1];for(const c of HUD.chunks){seek((c.t0+c.t1)/2);const r=el.getBoundingClientRect();out.push({t:+((c.t0+c.t1)/2).toFixed(2),top:Math.round(r.top/VX_SCALE),bottom:Math.round(r.bottom/VX_SCALE),h:Math.round(r.height/VX_SCALE),txt:el.textContent.slice(0,40)})}return out})()""")
+        hud = await pg.evaluate("""(()=>{seek(5);const r=[...VX.el.hud.children].map(e=>e.getBoundingClientRect());return {top:Math.min(...r.map(x=>x.top))/VX_SCALE,bottom:Math.max(...r.map(x=>x.bottom))/VX_SCALE}})()""")
+        return rep, cam, lab, subs, hud
+    (rep, cam, lab, subs, hud), errs, warns = asyncio.run(page(d, f, .5))
+    ok = True; N = narr(d)
+    print(f"total {rep['total']:.2f}s  sentences {rep['nsent']}  outro at {rep['outro0']:.2f}s  {'(ESTIMATED timing: run tts+align)' if rep['estimated'] else ''}")
+    if errs: print('JS ERRORS:', errs[:5]); ok = False
+    cw = [w for w in warns if 'CUE MISSING' in w]
+    if cw: print('CUE MISSING:', cw[:10]); ok = False
+    other = [w for w in warns if 'CUE MISSING' not in w]
+    if other: print('console:', other[:6])
+    # COVER GATE (§7.5, §10.0, §10.1): 15-frame cover present, title 2–6 words / Vazirmatn 900 / ≥ 56 px / ≤ 2 lines, inside the
+    # centre 720×960 (y 160–1120) and the safe zones (below the brand y ≥ 250, above y 1055, x 34–686, clear of the right button
+    # column); first spoken word 0.5–0.61 s
+    cv, cov = rep.get('coverInfo') or {}, float(rep.get('cover') or 0)
+    if abs(cov - COVER_S) > 1e-6: print(f'COVER GATE: META.cover = {cov} s; MUST be {COVER_S} s (15 frames)'); ok = False
+    if not cv.get('active'): print('COVER GATE: no cover — call VXC.cover({title, shot, …}) at the end of STORY.build()'); ok = False
+    else:
+        tb, sb = cv['title_box'], cv.get('sub_box')
+        prob = []
+        if not 2 <= cv['words'] <= 6: prob.append(f"title has {cv['words']} words (2–6)")
+        if cv['size'] < 56: prob.append(f"title {cv['size']}px < 56px")
+        if str(cv['weight']) != '900': prob.append(f"title weight {cv['weight']} ≠ 900")
+        if cv['lines'] > 2: prob.append(f"title wraps to {cv['lines']} lines (max 2)")
+        for nm, b in [('title', tb), ('subtitle', sb)]:
+            if not b: continue
+            if b['y0'] < 250 or b['y1'] > 1055: prob.append(f"{nm} y {b['y0']}–{b['y1']} outside 250–1055 (brand zone / IG bottom UI)")
+            if b['y0'] < 160 or b['y1'] > 1120: prob.append(f"{nm} outside the centre 720×960 (y 160–1120)")
+            if b['x0'] < 34 or b['x1'] > 686: prob.append(f"{nm} x {b['x0']}–{b['x1']} outside 34–686")
+            if b['y1'] > 640 and b['x1'] > 636: prob.append(f"{nm} enters the IG button column (x > 636, y > 640)")
+        if cv.get('sub_lines', 0) > 1: prob.append(f"subtitle wraps to {cv['sub_lines']} lines (max 1)")
+        for x in prob: print('COVER GATE:', x); ok = False
+        print(f"cover: «{cv['title']}» {cv['words']} words, {cv['size']:.0f}px/{cv['weight']}, {cv['lines']} line(s), box x {tb['x0']}–{tb['x1']} y {tb['y0']}–{tb['y1']}"
+              + (f", sub y {sb['y0']}–{sb['y1']}" if sb else '') + f"; camera blend {cv.get('move')} s")
+    fw = rep.get('firstWord')
+    if fw is None or not (COVER_S - 1e-3 <= fw <= FIRST_WORD_MAX): print(f'COVER GATE: first word at {fw} s; MUST be {COVER_S}–{FIRST_WORD_MAX} s (META.lead / align)'); ok = False
+    else: print(f"first word {fw:.2f}s, voice placed at {rep.get('voiceAt')}s (timeline shift {rep.get('tshift')}s)")
+    # BEAT GATE: every content sentence has a visual event at its start; no gap > 2.2 s between visual events; first story event
+    # at the end of the cover (0.5 s, tolerance −0.02…+0.1 s); no story event inside the cover
+    B = sorted(rep['beats'], key=lambda b: b['t']); S = rep['sents']; cta = rep['cta']; end = rep['outro0']
+    for i, s in enumerate(S):
+        if i == cta: continue
+        hit = [b for b in B if b['i'] == i and s['s'] - .35 <= b['t'] <= s['s'] + .6]
+        if not hit: print(f'BEAT GATE: sentence {i} ({s["s"]:.2f}s) has no visual event at its start: {N[i][:50]}'); ok = False
+    ts = [cov] + [b['t'] for b in B if cov <= b['t'] <= end] + [end]
+    gaps = [(ts[k], ts[k + 1]) for k in range(len(ts) - 1) if ts[k + 1] - ts[k] > 2.2]
+    for a, b in gaps: print(f'BEAT GATE: {b - a:.2f}s without a visual event ({a:.2f}–{b:.2f}s)'); ok = False
+    early = [b for b in B if b['t'] < cov - .02]
+    if early: print(f"BEAT GATE: {len(early)} story event(s) inside the cover (< {cov} s): {[(b['t'], b['label'][:30]) for b in early[:4]]}"); ok = False
+    if not B or not (cov - .02 <= B[0]['t'] <= cov + .1): print(f"BEAT GATE: first story event at {B[0]['t'] if B else None} s; MUST be at {cov} s (right after the cover)"); ok = False
+    print(f'beats: {len(B)} events, max gap {max(b - a for a, b in zip(ts, ts[1:])):.2f}s')
+    # CAMERA GATE: the camera always moves (position or aim), never a frozen frame
+    slow = []
+    for (t0, p0, l0, f0), (t1, p1, l1, f1) in zip(cam, cam[1:]):
+        dd = math.dist(p0, l0) or 1
+        v = (math.dist(p0, p1) + .5 * math.dist(l0, l1)) / (t1 - t0) / dd + abs(f1 - f0) / (t1 - t0) / 30
+        if v < .004: slow.append(round(t0, 1))
+    if slow: print(f'CAMERA GATE: camera (almost) static at {slow[:12]}{"…" if len(slow) > 12 else ""}'); ok = False
+    else: print(f'camera: moving everywhere ({len(cam)} samples)')
+    # LABEL GATE: labels must sit where they were placed (clamp ≤ 40 px) and inside the safe box
+    for L in lab:
+        flag = ''
+        if L['clamp'] > 40: flag = f'  <-- CLAMPED {L["clamp"]}px (anchor at {L["ax"]},{L["ay"]} off-screen or label pushed: re-aim the camera or change off)'; ok = False
+        small = [f'{k} {L[k]:.0f}px' for k in ('fs', 'sfs') if L.get(k) is not None and L[k] < LABEL_MIN_PX]
+        if small: flag += f'  <-- LABEL SIZE {", ".join(small)} < {LABEL_MIN_PX}px (§15b L6)'; ok = False
+        if not quiet or flag: print(f"label «{L['text']}» t={L['t']:.1f} at ({L['x']},{L['y']}) {L['w']}×{L['h']}{flag}")
+    # SAFE ZONES: top HUD below 165 px, subtitles above 1055 px, ≤ 2 lines
+    if hud['top'] < 165: print(f'SAFE ZONE: top HUD at {hud["top"]:.0f}px is under the Instagram top UI'); ok = False
+    for s in subs:
+        if s['bottom'] > 1055 or s['h'] > 112: print(f"SUBTITLE PROBLEM t={s['t']} bottom {s['bottom']} height {s['h']} «{s['txt']}»"); ok = False
+    print(f"subtitles: {len(subs)} chunks, max height {max((s['h'] for s in subs), default=0)}px, lowest bottom {max((s['bottom'] for s in subs), default=0)}px; HUD top {hud['top']:.0f}px")
+    print('CHECK', 'OK' if ok else 'PROBLEMS'); return ok
+
+# ---------------------------------------------------------------- stills / preview
+def cmd_still(d, ts, scale=1.0, sub='', prefix='still'):
+    os.makedirs(f'{d}/qa/{sub}', exist_ok=True)
+    async def f(pg):
+        out = []
+        for t in ts:
+            await pg.evaluate(f'seek({float(t)})'); fn = f'{d}/qa/{sub}{prefix}_{float(t):06.2f}.png'; await pg.screenshot(path=fn); out.append(fn)
+        return out
+    r, errs, _ = asyncio.run(page(d, f, scale))
+    if errs: print('JS errors', errs[:3])
+    for x in r: print(x)
+    return r
+def sheet(files, out, cols=5, w=216):
+    from PIL import Image, ImageDraw
+    if not files: return
+    ims = [Image.open(f).convert('RGB') for f in files]; h = round(ims[0].height * w / ims[0].width)
+    rows = math.ceil(len(ims) / cols); c = Image.new('RGB', (cols * w, rows * (h + 22)), (20, 20, 24)); dr = ImageDraw.Draw(c)
+    for k, (im, f) in enumerate(zip(ims, files)):
+        x, y = (k % cols) * w, (k // cols) * (h + 22); c.paste(im.resize((w, h)), (x, y + 22)); dr.text((x + 4, y + 4), os.path.basename(f)[:34], fill=(230, 230, 230))
+    c.save(out); print('sheet', out)
+def _resumable_stills(d, times, sub, scale, budget, tag='f'):
+    os.makedirs(f'{d}/qa/{sub}', exist_ok=True); t0 = time.time()
+    todo = [t for t in times if not os.path.exists(f'{d}/qa/{sub}/{tag}_{t:07.2f}.jpg')]
+    if todo:
+        async def f(pg):
+            n = 0
+            for t in todo:
+                if time.time() - t0 > budget: break
+                await pg.evaluate(f'seek({t})'); await pg.screenshot(path=f'{d}/qa/{sub}/{tag}_{t:07.2f}.jpg', type='jpeg', quality=88); n += 1
+            return n
+        n, errs, _ = asyncio.run(page(d, f, scale))
+        if errs: print('JS errors', errs[:3])
+        print(f'{n} stills in {time.time() - t0:.0f}s')
+    left = [t for t in times if not os.path.exists(f'{d}/qa/{sub}/{tag}_{t:07.2f}.jpg')]
+    return left
+def page_report(d):
+    async def f(pg): return await pg.evaluate('VX_REPORT()')
+    r, errs, _ = asyncio.run(page(d, f, .25)); return r
+def cmd_beatstills(d, budget=100):
+    rep = page_report(d)
+    ts = sorted(set(round(min(rep['total'] - .05, b['t'] + .45), 2) for b in rep['beats'])) + [round(rep['outro0'] + x, 2) for x in (.5, 1.2, 2.4)] + [round(rep['total'] - .1, 2)]
+    left = _resumable_stills(d, ts, 'beats', .5, budget)
+    if left: print(f'{len(left)} beat stills left: run again'); return False
+    fs = sorted(glob.glob(f'{d}/qa/beats/*.jpg'))
+    for k in range(0, len(fs), 15): sheet(fs[k:k + 15], f'{d}/qa/beats_sheet_{k // 15}.png')
+    print('BEATSTILLS DONE', len(fs)); return True
+def motion_from_frames(frames, step, end, thr=2.2, win=2.0):
+    """frames: list of (t, gray np array of the content area). A 2-s window is DEAD when the content barely changes in it."""
+    import numpy as np
+    bad = []; mins = []
+    k = max(1, round(win / step))
+    for i in range(k, len(frames)):
+        t = frames[i][0]
+        if t > end: break
+        ch = max(float(np.mean(np.abs(frames[j][1] - frames[i - k][1]))) for j in range(i - k + 1, i + 1))
+        mins.append(ch)
+        if ch < thr: bad.append(round(t - win, 2))
+    return bad, (min(mins) if mins else 0)
+def load_gray(fn, box):
+    import numpy as np
+    from PIL import Image
+    im = Image.open(fn).convert('L'); w, h = im.size
+    return np.asarray(im.crop((0, int(box[0] * h), w, int(box[1] * h))).resize((90, 100)), float)
+BOX = (250 / H, 880 / H)    # content area between logo and subtitles
+
+# ---------------------------------------------------------------- HAZE + LOGO-ZONE gates (shared by preview and motion)
+def _runs(flags, ts, step):
+    """[(t_start, length_s)] of consecutive True flags (each sample covers `step` s)"""
+    out, i = [], 0
+    while i < len(flags):
+        if flags[i]:
+            j = i
+            while j < len(flags) and flags[j]: j += 1
+            out.append((round(ts[i], 2), round((j - i) * step, 2))); i = j
+        else: i += 1
+    return out
+def haze_stats(gray_full):
+    """gray_full: 2-D luma array of a whole frame (any scale) → (mean, std) of the content box y 250–880"""
+    import numpy as np
+    h = gray_full.shape[0]; c = gray_full[int(BOX[0] * h):int(BOX[1] * h)]
+    return float(np.mean(c)), float(np.std(c))
+def haze_gate(stats, ts, step, end, start=0.0):
+    """stats: [(mean, std)] per sample. Returns (ok, milky runs, worst sample)"""
+    sel = [(t, m, sd) for t, (m, sd) in zip(ts, stats) if start <= t <= end]
+    flags = [m > HAZE_MEAN and sd < HAZE_STD for _, m, sd in sel]
+    runs = _runs(flags, [t for t, _, _ in sel], step)
+    bad = [r for r in runs if r[1] >= HAZE_RUN - 1e-6]
+    worst = min(sel, key=lambda x: x[2] - (x[1] - HAZE_MEAN) / 10) if sel else None
+    return not bad, bad, runs, worst
+def zone_mask(w, h):
+    import numpy as np
+    sx, sy = w / W, h / H; m = np.zeros((h, w), bool)
+    m[int(ZONE[1] * sy):int(ZONE[3] * sy), int(ZONE[0] * sx):int(ZONE[2] * sx)] = True
+    m[int(LOGO_BOX[1] * sy):int(LOGO_BOX[3] * sy), int(LOGO_BOX[0] * sx):int(LOGO_BOX[2] * sx)] = False
+    return m
+def zone_score(gray_full, mask):
+    import numpy as np
+    v = gray_full[mask]; med = float(np.median(v))
+    if med > ZONE_BRIGHT: return 0.0          # full-frame flash: not an intrusion (HAZE gate)
+    return float(np.mean((v > ZONE_BRIGHT) & (np.abs(v - med) > ZONE_DIFF)))
+def zone_gate(scores, ts, step, end, start=0.0):
+    sel = [(t, x) for t, x in zip(ts, scores) if start <= t <= end]
+    tt = [t for t, _ in sel]
+    fail = [r for r in _runs([x >= ZONE_FAIL for _, x in sel], tt, step) if r[1] >= ZONE_RUN - 1e-6]
+    warn = [r for r in _runs([x >= ZONE_WARN for _, x in sel], tt, step) if r[1] >= ZONE_RUN - 1e-6]
+    top = sorted(sel, key=lambda x: -x[1])[:5]
+    return not fail, fail, warn, top
+def report_haze_zone(tag, stats, zs, ts, step, end):
+    hok, hbad, hruns, worst = haze_gate(stats, ts, step, end)
+    print(f"{tag} HAZE: milky = luma mean > {HAZE_MEAN:.0f} & std < {HAZE_STD:.0f} (content box), fail when ≥ {HAZE_RUN}s; "
+          + (f"lowest-contrast sample {worst[0]:.2f}s mean {worst[1]:.0f} std {worst[2]:.1f}; " if worst else '')
+          + ('OK' + (f' (short milky blips, e.g. flashes: {hruns[:8]})' if hruns else '') if hok else f'HAZE at {hbad[:12]} (start s, length s) → lower envIntensity / bloom / fog, darker background'))
+    zok, zfail, zwarn, top = zone_gate(zs, ts, step, end)
+    print(f"{tag} LOGO-ZONE: intrusion share in brand box x{ZONE[0]}–{ZONE[2]} y{ZONE[1]}–{ZONE[3]} (minus logo), fail ≥ {ZONE_FAIL} for ≥ {ZONE_RUN}s; "
+          f"top {[(round(t, 2), round(x, 2)) for t, x in top]}; "
+          + ('OK' if zok else f'INTRUSION at {zfail[:12]} → re-frame the camera / end the rod or beam below y 250')
+          + (f'; LOOK AT (≥ {ZONE_WARN}): {zwarn[:12]}' if zwarn else ''))
+    return hok and zok
+def cmd_preview(d, fps=2.0, scale=.5, budget=100):
+    rep = page_report(d); total = rep['total']
+    ts = [round(i / fps, 2) for i in range(int(total * fps) + 1)]
+    left = _resumable_stills(d, ts, 'preview', scale, budget, 'p')
+    if left: print(f'PREVIEW: {len(left)} frames left — run again'); return False
+    fs = [f'{d}/qa/preview/p_{t:07.2f}.jpg' for t in ts]
+    for k in range(0, len(fs), 20): sheet(fs[k:k + 20], f'{d}/qa/preview_sheet_{k // 20}.png', cols=10, w=144)
+    fr = [(t, load_gray(f, BOX)) for t, f in zip(ts, fs)]
+    bad, mn = motion_from_frames(fr, 1 / fps, rep['outro0'])
+    print(f'PRE-RENDER MOTION: weakest 2-s window change {mn:.2f}', 'OK' if not bad else f'DEAD windows starting at {bad}')
+    import numpy as np
+    from PIL import Image
+    full = [np.asarray(Image.open(f).convert('L'), float) for f in fs]; msk = zone_mask(full[0].shape[1], full[0].shape[0])
+    hz = report_haze_zone('PRE-RENDER', [haze_stats(g) for g in full], [zone_score(g, msk) for g in full], ts, 1 / fps, rep['outro0'])
+    return not bad and hz
+
+# ---------------------------------------------------------------- music + mix
+def cmd_music(d, what, o):
+    import numpy as np
+    os.makedirs(f'{d}/audio', exist_ok=True)
+    if what.startswith('oga:'):
+        sl = what[4:]; url = f'https://opengameart.org/content/{sl}'
+        from bs4 import BeautifulSoup
+        html = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 vexora-short'}), timeout=40).read().decode('utf-8', 'replace')
+        soup = BeautifulSoup(html, 'html.parser')
+        lic_div = soup.select_one('.field-name-field-art-licenses')
+        lic_txt = lic_div.get_text(' ', strip=True) if lic_div else ''
+        if not re.search(r'\bCC0\b', lic_txt) or re.search(r'\b(BY|GPL|OGA)\b', lic_txt): raise SystemExit(f'LICENCE REJECTED: page says «{lic_txt.strip()}» (only CC0 accepted)')
+        ext_rank = {'wav': 0, 'flac': 1, 'ogg': 2, 'mp3': 3}
+        files = sorted(set(
+            a['href'] for a in soup.select('a[href]')
+            if re.match(r'^https://opengameart\.org/sites/default/files/(?!styles/)[^"\'<> ]+\.(?:mp3|ogg|wav|flac)$', a['href'], re.I)
+            and '/audio_preview/' not in a['href']
+        ), key=lambda u: (ext_rank.get(u.rsplit('.', 1)[1].lower(), 9), u))
+        if not files: raise SystemExit('no audio file on the page')
+        author_el = soup.select_one('.field-name-author-submitter a[href^="/users/"]')
+        author = author_el['href'].rsplit('/', 1)[-1] if author_el else '?'
+        title_el = soup.find('title')
+        title = title_el.get_text(strip=True).split('|')[0].strip() if title_el else sl
+        f = files[0]; ext = f.rsplit('.', 1)[1]; src = f'{d}/audio/music_src.{ext}'
+        open(src, 'wb').write(urllib.request.urlopen(urllib.request.Request(f, headers={'User-Agent': 'Mozilla/5.0 vexora-short'}), timeout=120).read())
+        sh(['ffmpeg', '-v', 'error', '-y', '-i', src, '-ar', str(SR), '-ac', '2', f'{d}/audio/music.wav'])
+        add_credit(d, 'music', 'music', {'title': title, 'author': author, 'license': 'CC0-1.0 (verified on the page: ' + lic_txt.strip() + ')', 'page': url, 'file': f, 'checked': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%MZ')})
+        print(f'MUSIC OK {title} by {author} CC0 {dur(d + "/audio/music.wav"):.1f}s  ({url})')
+    elif what == 'gen':
+        gen_music(f'{d}/audio/music.wav', int(o.get('seed', 7)), float(o.get('bpm', 96)), float(o.get('dur', 200)))
+        add_credit(d, 'music', 'music', {'title': 'procedural ambient pad (vexora-short bin/vx.py gen_music)', 'author': 'generated in code', 'license': 'no third-party rights (generated)', 'page': '', 'file': 'audio/music.wav'})
+        print('MUSIC OK generated', f'{dur(d + "/audio/music.wav"):.1f}s')
+    else: raise SystemExit('music: oga:<slug> or gen')
+def gen_music(out, seed=7, bpm=96, length=200.0):
+    """calm ambient pad + soft pulse, deterministic: Am–F–C–G, 4 bars each chord, detuned saws through a moving low-pass"""
+    import numpy as np
+    r = np.random.default_rng(seed); n = int(length * SR); t = np.arange(n) / SR; L = np.zeros(n); Rr = np.zeros(n)
+    beat = 60 / bpm; bar = 4 * beat; prog = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]
+    hz = lambda m: 440 * 2 ** ((m - 69) / 12)
+    seg = int(2 * bar * SR)
+    for k in range(0, n, seg):
+        ch = prog[(k // seg) % 4]; a, b = k, min(n, k + seg + int(SR * 1.5)); tt = t[a:b] - t[a]
+        env = np.minimum(1, tt / 1.2) * np.exp(-np.maximum(0, tt - 2 * bar) * 3)
+        for m_ in ch + [ch[0] - 12]:
+            for det in (-.07, .0, .06):
+                f = hz(m_) * 2 ** (det / 12); ph = r.random() * 6.28
+                s = (2 * ((f * tt + ph / 6.28) % 1) - 1) * .5 + np.sin(2 * np.pi * f * tt + ph) * .6
+                pan = .5 + .35 * np.sin(ph)
+                L[a:b] += s * env * (1 - pan) * .06; Rr[a:b] += s * env * pan * .06
+    def lpf(x, fc=1100.0):   # zero-phase 2nd-order low-pass in the frequency domain (no scipy needed)
+        X = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / SR); return np.fft.irfft(X / (1 + (f / fc) ** 4), len(x))
+    L, Rr = lpf(L), lpf(Rr)
+    # soft pulse: sub kick on beats 1 and 3, shaker 16ths very low
+    for k in range(int(length / beat)):
+        i = int(k * beat * SR)
+        if k % 2 == 0:
+            tt = np.arange(int(.35 * SR)) / SR; kk = np.sin(2 * np.pi * (48 + 60 * np.exp(-tt * 30)) * tt) * np.exp(-tt * 9) * .22
+            L[i:i + len(kk)] += kk[:max(0, n - i)]; Rr[i:i + len(kk)] += kk[:max(0, n - i)]
+        for q in range(4):
+            j = i + int(q * beat / 4 * SR); tt = np.arange(int(.05 * SR)) / SR; hs = r.standard_normal(len(tt)) * np.exp(-tt * 90) * (.018 if q % 2 else .01)
+            hs = np.diff(np.concatenate([[0], hs])); L[j:j + len(hs)] += hs[:max(0, n - j)] * .8; Rr[j:j + len(hs)] += hs[:max(0, n - j)]
+    x = np.stack([L, Rr], 1); x /= np.max(np.abs(x)) + 1e-9; x *= .8
+    (x * 32767).astype(np.int16).tofile(out + '.raw')
+    sh(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(SR), '-ac', '2', '-i', out + '.raw', out]); os.remove(out + '.raw')
+
+def ensure_sfx():
+    import numpy as np
+    out = f'{KIT}/assets/sfx'; os.makedirs(out, exist_ok=True); r = np.random.default_rng(11); t = lambda s: np.arange(int(s * SR)) / SR
+    def save(name, x):
+        p = f'{out}/{name}.wav'
+        if os.path.exists(p): return
+        x = np.clip(x / (np.max(np.abs(x)) + 1e-9) * .9, -1, 1); (x * 32767).astype(np.int16).tofile(p + '.raw')
+        sh(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(SR), '-ac', '1', '-i', p + '.raw', p]); os.remove(p + '.raw')
+    x = t(.09); n = r.standard_normal(len(x)); save('shutter', np.concatenate([n[:len(x) // 3] * np.exp(-x[:len(x) // 3] * 160), np.zeros(int(.03 * SR)), n[:len(x) // 2] * np.exp(-x[:len(x) // 2] * 110) * .8]))
+    x = t(.12); save('blip', np.sin(2 * np.pi * (1500 + 900 * x / .12) * x) * np.exp(-x * 30))
+    x = t(1.2); save('shimmer', sum(np.sin(2 * np.pi * f * x + r.random() * 6) * np.exp(-x * 2.6) for f in (1318, 1760, 2093, 2637)) * np.minimum(1, x / .02))
+    x = t(.7); n = r.standard_normal(len(x)); k = np.cumsum(n); k -= np.convolve(k, np.ones(300) / 300, 'same'); save('zap', k * np.sin(np.pi * x / .7) ** 3)
+    return sorted(glob.glob(f'{out}/*.wav'))
+GAIN = {'whoosh': .30, 'pop': .30, 'tick': .20, 'boom': .40, 'chime': .20, 'riser': .22, 'waves': .06, 'swish': .20, 'shutter': .45, 'blip': .16, 'shimmer': .16, 'zap': .2}
+
+def cmd_mix(d):
+    import numpy as np
+    ensure_sfx()
+    async def f(pg): return await pg.evaluate("({sfx:window.SFX||[],total:TOTAL,outro0:OUTRO0,cover:COVER,voiceAt:VOICE_AT,s0:S(0)})")
+    r, errs, _ = asyncio.run(page(d, f, .25))
+    if errs: raise SystemExit('JS errors: ' + str(errs))
+    m = meta(d); tm = js(d, 'VX_TIMING'); total = r['total']; n = int(total * SR)
+    rd = lambda p, ch=1: np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', p, '-f', 'f32le', '-ac', str(ch), '-ar', str(SR), '-'], capture_output=True).stdout, np.float32)
+    # voice: loudnorm alone, placed at VOICE_AT = cover + META.lead (the page computes it; old timing.js is shifted by the engine).
+    # The first COVER seconds (15 frames) hold no voice and no music: silence + the cover riser tail only (§10.0).
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', f'{d}/audio/voice_src.wav', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', str(SR), '-ac', '1', f'{d}/audio/voice_norm.wav'])
+    vat = float(r['voiceAt']); cov = float(r.get('cover') or 0)
+    v0 = rd(f'{d}/audio/voice_norm.wav'); lead = int(vat * SR); v = np.zeros(n, np.float32); seg = v0[:max(0, n - lead)]; v[lead:lead + len(seg)] = seg
+    # music: skip leading silence, loop with crossfade, gain, duck under the voice
+    mus = np.zeros((n, 2), np.float32); mc = m.get('music') or {}
+    if os.path.exists(f'{d}/audio/music.wav'):
+        x = rd(f'{d}/audio/music.wav', 2).reshape(-1, 2)
+        e = np.sqrt(np.convolve((x ** 2).mean(1), np.ones(2400) / 2400, 'same')); st = int(np.argmax(e > .02 * e.max())); x = x[st + int(float(mc.get('offset', 0)) * SR):]
+        xf = int(1.5 * SR)
+        while len(x) < n + xf:
+            y = x[-xf:] * np.linspace(1, 0, xf)[:, None] + x[:xf] * np.linspace(0, 1, xf)[:, None]; x = np.concatenate([x[:-xf], y, x[xf:]])
+        x = x[:n].copy(); x /= (np.sqrt(np.mean(x ** 2)) + 1e-9)          # unit RMS, then gain in dB
+        g = 10 ** (float(mc.get('gain_db', -21)) / 20)
+        env = np.sqrt(np.convolve(v ** 2, np.ones(int(.05 * SR)) / int(.05 * SR), 'same')); act = (env > .02).astype(np.float32)
+        # attack 80 ms, release 450 ms smoothing of the duck
+        sm_ = np.zeros_like(act); a_, r_ = np.exp(-1 / (.08 * SR)), np.exp(-1 / (.45 * SR)); acc = 0.0
+        step = 64
+        for i in range(0, n, step):
+            target = act[i:i + step].max(); co = a_ if target > acc else r_; acc = target + (acc - target) * co ** step; sm_[i:i + step] = acc
+        duck = 10 ** (float(mc.get('duck_db', -9)) * sm_ / 20)
+        fade = np.ones(n, np.float32); c0 = int(cov * SR); fi = int(.4 * SR); fo = int(1.4 * SR)
+        fade[:c0] = 0; fade[c0:c0 + fi] = np.linspace(0, 1, len(fade[c0:c0 + fi])); fade[-fo:] = np.linspace(1, 0, fo)   # music starts after the cover
+        o0 = int(r['outro0'] * SR); lift = np.ones(n, np.float32); lift[o0:] = 1.35          # music rises a little under the outro
+        mus = x * (g * duck * fade * lift)[:, None]
+    else: print('WARN no audio/music.wav: run `music` (CC0 track or gen)')
+    # SFX cue sheet from the page
+    sfx = np.zeros(n, np.float32); bank = {}
+    for ev in r['sfx']:
+        k = ev['kind']
+        if k not in bank:
+            p = f'{d}/assets/sfx/{k}.wav' if os.path.exists(f'{d}/assets/sfx/{k}.wav') else f'{KIT}/assets/sfx/{k}.wav'
+            if not os.path.exists(p): print('WARN unknown sfx', k); continue
+            bank[k] = rd(p)
+        s = bank[k] * GAIN.get(k, .2) * float(ev.get('gain', 1))
+        if ev['t'] < 0: s = s[int(-ev['t'] * SR):]          # cue before 0 s (cover riser ending at COVER): play only its tail
+        i = int(max(0, ev['t']) * SR); sg = s[:max(0, n - i)]; sfx[i:i + len(sg)] += sg
+    mix = mus + (v + sfx)[:, None]
+    pk = np.max(np.abs(mix)); mix *= min(1.0, .93 / (pk + 1e-9))
+    mix.astype(np.float32).tofile(f'{d}/audio/mix.f32')
+    sh(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', f'{d}/audio/mix.f32', '-c:a', 'pcm_s16le', f'{d}/audio/mix.wav']); os.remove(f'{d}/audio/mix.f32')
+    on = lv._onset(f'{d}/audio/voice_norm.wav') + vat; exp = float(r['s0'])
+    print(f"sfx {len(r['sfx'])} events; music {'yes' if mus.any() else 'NO'}; voice onset {on:.2f}s vs first word {exp:.2f}s")
+    if abs(on - exp) > .4: raise SystemExit('SYNC ERROR: voice onset vs alignment differ by %.2fs' % (on - exp))
+    print('MIX OK', f'{dur(d + "/audio/mix.wav"):.2f}s (page total {total:.2f}s)')
+
+# ---------------------------------------------------------------- chunked render
+async def _work(d, frames, deadline):
+    from playwright.async_api import async_playwright
+    fdir = f'{d}/out/frames'; os.makedirs(fdir, exist_ok=True); done = 0; t0 = time.time()
+    async with async_playwright() as p:
+        ss = ss_of(d); br = await browser(p); pg = await br.new_page(viewport={'width': round(W * ss), 'height': round(H * ss)})
+        errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        await pg.goto(__import__('pathlib').Path(os.path.abspath(d), 'index.html').as_uri() + f'?render&scale={ss}', timeout=180000); await pg.evaluate('window.READY')
+        cdp = await pg.context.new_cdp_session(pg)
+        for n in frames:
+            if time.time() > deadline: break
+            fn = f'{fdir}/{n:06d}.jpg'
+            if os.path.exists(fn): continue
+            await pg.evaluate(f'seek({n / FPS})')
+            if abs(ss - 1.0) < 1e-6:
+                r = await cdp.send('Page.captureScreenshot', {'format': 'jpeg', 'quality': 95})
+                open(fn + '.tmp', 'wb').write(base64.b64decode(r['data']))
+            else:
+                r = await cdp.send('Page.captureScreenshot', {'format': 'png'})
+                save_down(r['data'], fn + '.tmp')
+            os.replace(fn + '.tmp', fn); done += 1
+        await br.close()
+    el = time.time() - t0
+    print(f'worker: {done} frames in {el:.0f}s ({el / max(1, done):.2f} s/frame incl. load) errors: {errs[:2]}', flush=True)
+def total_frames(d):
+    p = f'{d}/out/plan.json'
+    if not os.path.exists(p):
+        rep = page_report(d); os.makedirs(f'{d}/out', exist_ok=True); json.dump({'total': rep['total']}, open(p, 'w', encoding='utf-8'))
+    return int(round(json.load(open(p, encoding='utf-8'))['total'] * FPS))
+def missing(d, F):
+    fdir, sdir = f'{d}/out/frames', f'{d}/out/segs'
+    have = set(int(x[:-4]) for x in os.listdir(fdir) if x.endswith('.jpg')) if os.path.exists(fdir) else set(); enc = set()
+    for s in glob.glob(f'{sdir}/s*.mp4'):
+        a = int(os.path.basename(s)[1:7]); enc |= set(range(a, min(F, a + SEG)))
+    return [n for n in range(F) if n not in have and n not in enc]
+def cmd_chunk(d, budget=100, workers=2):
+    t0 = time.time(); F = total_frames(d); miss = missing(d, F)
+    if not miss: print(f'FRAMES DONE {F}'); return True
+    k = max(1, min(workers, len(miss))); deadline = t0 + budget
+    parts = [[n for j, n in enumerate(miss) if (j // 6) % k == i] for i in range(k)]
+    procs = []
+    for i, prt in enumerate(parts):
+        lf = f'{d}/out/_w{i}.json'; json.dump(prt, open(lf, 'w', encoding='utf-8')); procs.append(subprocess.Popen([sys.executable, __file__, '_work', d, lf, str(deadline)]))
+    for p in procs: p.wait()
+    left = missing(d, F); print(f'{F - len(left)}/{F} frames ready, {len(left)} left ({time.time() - t0:.0f}s)')
+    if not left: print('FRAMES DONE')
+    return not left
+def cmd_encode(d, budget=100):
+    t0 = time.time(); F = total_frames(d); fdir, sdir = f'{d}/out/frames', f'{d}/out/segs'; os.makedirs(sdir, exist_ok=True); todo = 0
+    crf = str(meta(d).get('crf', 24))
+    for a in range(0, F, SEG):
+        b = min(F, a + SEG); out = f'{sdir}/s{a:06d}.mp4'
+        if os.path.exists(out): continue
+        if not all(os.path.exists(f'{fdir}/{n:06d}.jpg') for n in range(a, b)) or time.time() - t0 > budget - 45: todo += 1; continue
+        sh(['ffmpeg', '-v', 'error', '-y', '-framerate', str(FPS), '-start_number', str(a), '-i', f'{fdir}/%06d.jpg', '-frames:v', str(b - a),
+            '-vf', 'scale=in_range=full:out_range=tv', '-c:v', 'libx264', '-preset', 'slow', '-crf', crf, '-pix_fmt', 'yuv420p', '-color_range', 'tv',
+            '-r', str(FPS), out + '.tmp.mp4'])
+        nf = int(sh(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', out + '.tmp.mp4']).strip().strip(','))
+        if nf != b - a: raise SystemExit(f'segment {a}: {nf} frames, expected {b - a}')
+        os.replace(out + '.tmp.mp4', out)
+        if not os.environ.get('VX_KEEP_FRAMES'):
+            for n in range(a, b): os.remove(f'{fdir}/{n:06d}.jpg')
+        print('encoded', os.path.basename(out), nf, 'frames', flush=True)
+    print('ENCODE DONE' if not todo else f'{todo} segment(s) still need frames/encoding'); return not todo
+def cmd_assemble(d):
+    F = total_frames(d); s = slug(d); sdir = f'{d}/out/segs'; os.makedirs(f'{d}/final', exist_ok=True)
+    segs = [f'{sdir}/s{a:06d}.mp4' for a in range(0, F, SEG)]; miss = [x for x in segs if not os.path.exists(x)]
+    if miss: raise SystemExit(f'missing segments {miss[:4]}')
+    open(f'{d}/out/list.txt', 'w', encoding='utf-8').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in segs))
+    sh(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', f'{d}/out/list.txt', '-c', 'copy', f'{d}/out/video.mp4'])
+    out = f'{d}/final/{s}.mp4'
+    import tempfile
+    _fd, _tmp_final = tempfile.mkstemp(prefix=f'_vx_{s}_', suffix='.mp4'); os.close(_fd)
+    try:
+        sh(['ffmpeg', '-v', 'error', '-y', '-i', f'{d}/out/video.mp4', '-i', f'{d}/audio/mix.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-ar', str(SR),
+            '-shortest', '-movflags', '+faststart', _tmp_final])
+        shutil.move(_tmp_final, out)
+    except Exception:
+        if os.path.exists(_tmp_final): os.remove(_tmp_final)
+        raise
+    pr = json.loads(sh(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', out]))
+    v = [x for x in pr['streams'] if x['codec_type'] == 'video'][0]; a = [x for x in pr['streams'] if x['codec_type'] == 'audio'][0]
+    od = float(pr['format']['duration']); exp = F / FPS
+    print(f"final {od:.2f}s (expected {exp:.2f}s) video {v['codec_name']} {v['width']}x{v['height']} {v['pix_fmt']} {v['r_frame_rate']} | audio {a['codec_name']} {a['sample_rate']} Hz {int(a.get('bit_rate', 0)) // 1000} kb/s")
+    bad = []
+    if (v['width'], v['height']) != (W, H): bad.append('size')
+    if v['codec_name'] != 'h264' or v['pix_fmt'] != 'yuv420p' or v['r_frame_rate'] != '30/1': bad.append('video format')
+    if a['codec_name'] != 'aac': bad.append('audio codec')
+    if od < exp - .3: bad.append('short')
+    on_f, on_m = lv._onset(out), lv._onset(f'{d}/audio/mix.wav')
+    print(f'audio onset final {on_f:.2f}s vs mix {on_m:.2f}s')
+    if abs(on_f - on_m) > .1: bad.append('audio shifted by mux')
+    if bad: raise SystemExit('ASSEMBLE PROBLEMS: ' + ', '.join(bad))
+    print('ASSEMBLE OK', out, f'{os.path.getsize(out) / 1e6:.1f} MB')
+def cmd_motion(d, video=None):
+    import numpy as np
+    video = video or f'{d}/final/{slug(d)}.mp4'; rep_end = None
+    try: rep_end = page_report(d)['outro0']
+    except Exception: pass
+    fps = 10; w, h = 90, 160
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-vf', f'fps={fps},scale={w}:{h},format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    arr = np.frombuffer(raw, np.uint8).reshape(-1, h, w).astype(float)
+    y0, y1 = int(BOX[0] * h), int(BOX[1] * h)
+    fr = [(i / fps, arr[i, y0:y1]) for i in range(len(arr))]
+    end = rep_end if rep_end else len(arr) / fps
+    bad, mn = motion_from_frames(fr, 1 / fps, end)
+    act = [float(np.mean(np.abs(fr[i][1] - fr[i - 5][1]))) for i in range(5, len(fr)) if fr[i][0] <= end]
+    print(f'POST-RENDER MOTION ({video}): weakest 2-s window {mn:.2f}; 0.5-s change median {np.median(act):.2f}, min {min(act):.2f}')
+    print('MOTION', 'OK' if not bad else f'DEAD windows from {bad[:12]}')
+    # FLICKER GATE (every frame): short runs (≤ 8 frames) that jump > 40/255 away from two similar bracketing frames = render glitch
+    # (black/white frames from a lost WebGL context, a stateful worker, an object crossing the camera's near plane). Flashes ramp, so they pass.
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-vf', 'scale=36:64,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    a2 = np.frombuffer(raw, np.uint8).reshape(-1, 64, 36).astype(float); v = a2[:, int(BOX[0] * 64):int(BOX[1] * 64)].mean(axis=(1, 2)); glitch = []
+    for i in range(1, len(v) - 1):
+        for L in range(1, 9):
+            j = i + L
+            if j >= len(v): break
+            if abs(v[i - 1] - v[j]) < 20 and all(abs(v[k] - v[i - 1]) > 40 and abs(v[k] - v[j]) > 40 for k in range(i, j)): glitch.append((i, L)); break
+    print('FLICKER', 'OK' if not glitch else 'GLITCH frames (start, len): ' + str(glitch[:20]) + ' → delete out/frames of those ranges, re-render (segments: delete s<300·k>.mp4)')
+    # HAZE (content box, 10 fps, 180×320) + LOGO-ZONE (full-res crop of the brand box, 5 fps)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-vf', 'fps=10,scale=180:320,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    a3 = np.frombuffer(raw, np.uint8).reshape(-1, 320, 180).astype(float); ts3 = [i / 10 for i in range(len(a3))]
+    hstats = [haze_stats(g) for g in a3]
+    x0, y0, x1, y1 = ZONE
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-vf', f'fps=5,format=gray,crop={x1 - x0}:{y1 - y0}:{x0}:{y0}', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    a4 = np.frombuffer(raw, np.uint8).reshape(-1, y1 - y0, x1 - x0).astype(float); ts4 = [i / 5 for i in range(len(a4))]
+    zm = zone_mask(W, H)[y0:y1, x0:x1]
+    zsc = [zone_score(g, zm) for g in a4]
+    hok, hbad, hruns, worst = haze_gate(hstats, ts3, .1, end)
+    zok, zfail, zwarn, top = zone_gate(zsc, ts4, .2, end)
+    print(f"POST-RENDER HAZE: lowest-contrast {worst[0]:.1f}s mean {worst[1]:.0f} std {worst[2]:.1f}; " + ('OK' + (f' (short milky blips: {hruns[:8]})' if hruns else '') if hok else f'HAZE at {hbad[:12]} (start s, length s)'))
+    print(f"POST-RENDER LOGO-ZONE: top {[(round(t, 1), round(x, 2)) for t, x in top]}; " + ('OK' if zok else f'INTRUSION at {zfail[:12]}') + (f'; LOOK AT (≥ {ZONE_WARN}): {zwarn[:12]}' if zwarn else ''))
+    return not bad and not glitch and hok and zok
+def cmd_frames(d, ts):
+    out = []; os.makedirs(f'{d}/qa', exist_ok=True); video = f'{d}/final/{slug(d)}.mp4'
+    for t in ts:
+        fn = f'{d}/qa/final_{float(t):06.2f}.png'
+        sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-vf', 'format=yuvj444p', '-update', '1', fn]); out.append(fn)
+    sheet(out, f'{d}/qa/final_sheet.png', cols=min(5, len(out)), w=240); return out
+
+# ---------------------------------------------------------------- credits / deliver
+def credits(d):
+    lines = ['# Credits — ' + slug(d), '']
+    m = json.load(open(f'{d}/assets/manifest.json', encoding='utf-8')) if os.path.exists(f'{d}/assets/manifest.json') else {}
+    for kind in ['models', 'hdri', 'textures']:
+        for n, a in (m.get(kind) or {}).items(): lines.append(f"- {kind[:-1] if kind != 'hdri' else 'HDRI'} **{n}**: \"{a.get('title', n)}\" by {a.get('author', '?')} — {a.get('license')} — {a.get('page', '')}")
+    c = json.load(open(f'{d}/assets/vx_credits.json', encoding='utf-8')) if os.path.exists(f'{d}/assets/vx_credits.json') else {}
+    for kind, items in c.items():
+        for n, a in items.items(): lines.append(f"- {kind[:-1] if kind.endswith('s') else kind} **{n}**: \"{a.get('title')}\" by {a.get('author')} — {a.get('license')} — {a.get('page', '')}")
+    tu = json.load(open(f'{d}/audio/tts_used.json', encoding='utf-8')) if os.path.exists(f'{d}/audio/tts_used.json') else {}
+    if tu: lines.append(f"- voice: Google Gemini TTS, model `{tu['model']}`, prebuilt voice `{tu['voice']}` (synthetic narration)")
+    lines += ['- font: Vazirmatn (SIL Open Font License 1.1) — https://github.com/rastikerdar/vazirmatn', '- 3D engine: three.js r170 (MIT)',
+              '- SFX: synthesized in code (vexora-short bin/vx.py / world-video bank) — no third-party rights', '- logo: VEXORA (owner\'s own brand asset)', '',
+              '## Fact sources', '']
+    for f in sorted(glob.glob(f'{d}/src/*.json')):
+        try: j = json.load(open(f, encoding='utf-8')); lines.append(f"- {j.get('title') or ''} — {j.get('url') or j.get('path') or ''} (read {j.get('fetched_at', '')})")
+        except Exception: pass
+    open(f'{d}/CREDITS.md', 'w', encoding='utf-8').write('\n'.join(lines) + '\n'); return f'{d}/CREDITS.md'
+LOOK_JS = "SENT.map((s,i)=>[i, Math.min(TOTAL, s.s + (s.e - s.s) * .7)]).filter(x=>x[0]!==CTA)"
+def look_stats(gray):
+    """gray: 2-D luma of a 720×1280 frame → (burnt-out share, textured-tile share) inside the content box y 250–880"""
+    import numpy as np
+    c = gray[250:880, 34:686].astype(np.float32); burnt = float((c > 246).mean())
+    h, w = (c.shape[0] // 16) * 16, (c.shape[1] // 16) * 16
+    t = c[:h, :w].reshape(h // 16, 16, w // 16, 16).std(axis=(1, 3))
+    return burnt, float((t > 7).mean())
+def cmd_look(d):
+    """LOOK GATE: one full still per sentence → qa/look_sheet.jpg; fails on burnt-out or near-empty frames"""
+    import numpy as np
+    from PIL import Image
+    os.makedirs(f'{d}/qa/look', exist_ok=True)
+    async def f(pg):
+        out = []
+        for i, t in await pg.evaluate(LOOK_JS):
+            await pg.evaluate(f'seek({t})'); fn = f'{d}/qa/look/{i:02d}.png'; await pg.screenshot(path=fn); out.append((i, fn))
+        return out
+    shots, errs, _ = asyncio.run(page(d, f, 1.0)); bad = []
+    for i, fn in shots:
+        burnt, detail = look_stats(np.asarray(Image.open(fn).convert('L')))
+        why = ([f'burnt-out {burnt:.0%}'] if burnt > .06 else []) + ([f'empty/flat: detail {detail:.0%}'] if detail < .10 else [])
+        if why: bad.append((i, why))
+    sheet([fn for _, fn in shots], f'{d}/qa/look_sheet.jpg', cols=4, w=360)
+    for i, why in bad: print(f'  sentence {i}: ' + ', '.join(why))
+    if errs: print('JS errors:', errs[:3])
+    print('LOOK FAIL' if bad or errs else 'LOOK NUMBERS OK', f'→ now OPEN {d}/qa/look_sheet.jpg and score every frame (SKILL §6b)')
+    return not (bad or errs)
+def cmd_cover(d):
+    """§10.0 / §16.2b: frame 0 (the cover) rendered by the page at full size → final/<slug>_cover.jpg, 720×1280, JPEG q95"""
+    s = slug(d); os.makedirs(f'{d}/final', exist_ok=True); out = f'{d}/final/{s}_cover.jpg'
+    async def f(pg):
+        info = await pg.evaluate('VXC.report()')
+        await pg.evaluate('seek(0)'); cdp = await pg.context.new_cdp_session(pg)
+        r = await cdp.send('Page.captureScreenshot', {'format': 'png'})
+        save_down(r['data'], out); return info
+    info, errs, _ = asyncio.run(page(d, f, ss_of(d)))
+    if errs: raise SystemExit('JS errors: ' + str(errs[:3]))
+    if not (info or {}).get('active'): raise SystemExit('COVER MISSING: call VXC.cover({...}) in story.js (§10.0)')
+    from PIL import Image
+    sz = Image.open(out).size
+    if sz != (W, H): raise SystemExit(f'cover is {sz}, expected {(W, H)}')
+    print('COVER OK', out, sz, f"«{info['title']}»"); return out
+def cmd_deliver(d):
+    s = slug(d); N = narr(d); os.makedirs(f'{d}/final', exist_ok=True)
+    cmd_cover(d)
+    open(f'{d}/final/{s}_narration.txt', 'w', encoding='utf-8').write(' '.join(N) + '\n')
+    cr = credits(d); shutil.copy(cr, f'{d}/final/CREDITS.md')
+    print('DELIVER', f'{d}/final/{s}.mp4', f'{d}/final/{s}_cover.jpg', f'{d}/final/{s}_narration.txt', f'{d}/final/CREDITS.md')
+LITE_EXAMPLE_FILES = ['meta.js', 'narration.js', 'brief.md', 'story.js', 'index.html', 'prep_textures.py', 'timing.js', 'CREDITS.md', 'src/facts.md']
+def cmd_pack_lite(out):
+    """whole kit except examples/*, plus each example's text files (no audio, assets, frames, renders)"""
+    os.makedirs(os.path.dirname(out), exist_ok=True); n = 0; base = os.path.dirname(KIT)
+    skip = re.compile(r'/(out|qa|\.cache|__pycache__|node_modules|\.node)(/|$)|\.part$|\.raw$|\.f32$|\.pyc$')
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for root, dirs, files in os.walk(KIT):
+            rr = os.path.relpath(root, KIT).replace(os.sep, '/')
+            if rr == 'examples' or rr.startswith('examples/'): continue
+            for f in files:
+                p = os.path.join(root, f); rel = os.path.relpath(p, base)
+                if skip.search('/' + rel.replace(os.sep, '/')): continue
+                z.write(p, rel); n += 1
+        for ex in sorted(glob.glob(f'{KIT}/examples/*/')):
+            for f in LITE_EXAMPLE_FILES:
+                p = os.path.join(ex, f)
+                if os.path.exists(p): z.write(p, os.path.relpath(p, base)); n += 1
+    print('PACK LITE OK', out, n, 'files', f'{os.path.getsize(out) / 1e6:.1f} MB')
+def cmd_pack(out, with_video=False):
+    ex_skip = re.compile(r'/(out|qa|\.cache|__pycache__|node_modules|\.node)(/|$)|/audio/(batch|narration_[0-9a-f]+\.wav|music_src\.|mix\.wav|voice_norm\.wav)|\.part$|\.raw$|\.f32$')
+    os.makedirs(os.path.dirname(out), exist_ok=True); n = 0
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for root, dirs, files in os.walk(KIT):
+            for f in files:
+                p = os.path.join(root, f); rel = os.path.relpath(p, os.path.dirname(KIT))
+                if ex_skip.search('/' + rel.replace(os.sep, '/')): continue
+                if rel.endswith('.mp4') and not with_video: continue
+                z.write(p, rel); n += 1
+    print('PACK OK', out, n, 'files', f'{os.path.getsize(out) / 1e6:.1f} MB')
+
+def cmd_doctor():
+    ok = True
+    for mod in ['playwright', 'numpy', 'faster_whisper', 'PIL', 'bs4', 'trafilatura', 'pypdf']:
+        try: __import__(mod); print('ok', mod)
+        except Exception: print('MISSING', mod); ok = False
+    for b in ['ffmpeg', 'ffprobe', 'node']: print('ok' if shutil.which(b) else 'MISSING', b); ok = ok and bool(shutil.which(b))
+    try:
+        h = {'x-goog-api-key': os.environ['GEMINI_API_KEY']} if os.environ.get('GEMINI_API_KEY') else {}
+        ms = json.load(urllib.request.urlopen(urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models', headers=h), timeout=30))
+        print('gemini tts models:', [x['name'].split('/')[-1] for x in ms.get('models', []) if 'tts' in x['name']])
+    except Exception as e: print('GEMINI problem', repr(e)[:160]); ok = False
+    for name, u in [('polyhaven', 'https://api.polyhaven.com/types'), ('opengameart', 'https://opengameart.org/')]:
+        try: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=15); print('ok', name)
+        except Exception as e: print('unreachable', name, repr(e)[:80])
+    print('sfx:', [os.path.basename(x) for x in ensure_sfx()])
+    print('DOCTOR', 'OK' if ok else 'PROBLEMS'); return ok
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if not a: print(__doc__); sys.exit(1)
+    c = a[0]
+    if c == '_work': asyncio.run(_work(os.path.abspath(a[1]), json.load(open(a[2], encoding='utf-8')), float(a[3]))); sys.exit(0)
+    if c == 'doctor': sys.exit(0 if cmd_doctor() else 2)
+    if c == 'pack':
+        (cmd_pack_lite(os.path.abspath(a[1])) if '--lite' in a else cmd_pack(os.path.abspath(a[1]), '--with-video' in a)); sys.exit(0)
+    if len(a) < 2: print(__doc__); sys.exit(1)
+    d = os.path.abspath(a[1]); opt = lambda k, df=None: (a[a.index(k) + 1] if k in a else df)
+    o = {k[2:]: a[i + 1] for i, k in enumerate(a) if k.startswith('--') and i + 1 < len(a)}
+    pos = [x for i, x in enumerate(a[2:]) if not x.startswith('--') and not (i > 0 and a[2:][i - 1].startswith('--'))]
+    if c == 'new': cmd_new(d, o)
+    elif c == 'synclib': sync_lib(d); print('lib synced')
+    elif c == 'ingest': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/ingest.py', 'ingest', d, *a[2:]]).returncode)
+    elif c == 'script': sys.exit(0 if cmd_script(d) else 2)
+    elif c == 'verify': sys.exit(0 if cmd_verify(d) else 2)
+    elif c == 'photo': cmd_photo(d, pos[0], o)
+    elif c == 'img': cmd_img(d, pos[0], o)
+    elif c == 'hdri': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'hdri', d, *a[2:]]).returncode)
+    elif c == 'model': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'get', d, *a[2:]]).returncode)
+    elif c == 'tts': cmd_tts(d, opt('--model'), opt('--voice'))
+    elif c == 'align': sys.exit(0 if cmd_align(d, float(opt('--budget', 95))) else 1)
+    elif c == 'look': sys.exit(0 if cmd_look(d) else 2)
+    elif c == 'check': sys.exit(0 if cmd_check(d, '--quiet' in a) else 2)
+    elif c == 'still': cmd_still(d, pos, float(opt('--scale', 1)))
+    elif c == 'beatstills': sys.exit(0 if cmd_beatstills(d, float(opt('--budget', 100))) else 1)
+    elif c == 'preview': sys.exit(0 if cmd_preview(d, float(opt('--fps', 2)), float(opt('--scale', .5)), float(opt('--budget', 100))) else 1)
+    elif c == 'music': cmd_music(d, pos[0], o)
+    elif c == 'mix': cmd_mix(d)
+    elif c == 'chunk': sys.exit(0 if cmd_chunk(d, float(opt('--budget', 100)), int(opt('--workers', 2))) else 1)
+    elif c == 'encode': sys.exit(0 if cmd_encode(d, float(opt('--budget', 100))) else 1)
+    elif c == 'assemble': cmd_assemble(d)
+    elif c == 'motion': sys.exit(0 if cmd_motion(d, opt('--video')) else 2)
+    elif c == 'frames': cmd_frames(d, pos)
+    elif c == 'deliver': cmd_deliver(d)
+    elif c == 'cover': cmd_cover(d)
+    else: print(__doc__); sys.exit(1)

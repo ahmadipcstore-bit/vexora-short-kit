@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><title>VEXORA short</title>
+<style>
+@font-face{font-family:Vaz;src:url(lib/fonts/Vazirmatn-Regular.woff2) format('woff2');font-weight:400}
+@font-face{font-family:Vaz;src:url(lib/fonts/Vazirmatn-Medium.woff2) format('woff2');font-weight:500 600}
+@font-face{font-family:Vaz;src:url(lib/fonts/Vazirmatn-Bold.woff2) format('woff2');font-weight:700}
+@font-face{font-family:Vaz;src:url(lib/fonts/Vazirmatn-ExtraBold.woff2) format('woff2');font-weight:800}
+@font-face{font-family:Vaz;src:url(lib/fonts/Vazirmatn-Black.woff2) format('woff2');font-weight:900}
+*{animation:none!important;transition:none!important;box-sizing:border-box}
+html,body{margin:0;background:#000;overflow:hidden}
+#stage{position:relative;overflow:hidden;font-family:Vaz;direction:ltr;transform-origin:0 0}
+#ui{position:fixed;left:8px;bottom:8px;z-index:99;font:14px sans-serif;color:#fff}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/vendor/three/three.module.min.js","three/addons/":"./lib/vendor/three/addons/"}}</script>
+</head><body>
+<div id="stage"></div>
+<div id="ui"><button id="pl">▶︎/❚❚</button> <input id="sk" type="range" min="0" max="1000" value="0" style="width:360px"> <span id="tm"></span></div>
+<script>window.VX_SCALE=+(new URLSearchParams(location.search).get('scale')||1);</script>
+<script src="meta.js"></script>
+<script src="narration.js"></script>
+<script src="timing.js"></script>
+<script src="assets/index.js"></script>
+<script src="assets/vx_index.js"></script>
+<script src="lib/vx_engine.js"></script>
+<script src="lib/cine_kit.js"></script>
+<script src="lib/vx_three.js"></script>
+<script src="lib/vx_studio.js"></script>
+<script src="lib/vx_devices.js"></script>
+<script src="lib/vx_labels.js"></script>
+<script src="lib/vx_hud.js"></script>
+<script src="lib/vx_cover.js"></script>
+<script src="story.js"></script>
+<script>
+VX.layout();
+if(VX_SCALE!==1){const st=document.getElementById('stage');st.style.transform=`scale(${VX_SCALE})`;}
+const loadJS=src=>new Promise(r=>{const s=document.createElement('script');s.src=src;s.onload=()=>r(true);s.onerror=()=>{console.warn('asset missing',src);r(false)};document.head.appendChild(s)});
+const ASSETS=Promise.all([...(window.WV_ASSET_FILES||[]),...(window.VX_ASSET_FILES||[])].map(loadJS));
+const FONTS=Promise.all(['400','500','700','800','900'].map(w=>document.fonts.load(w+' 40px Vaz'))).then(()=>document.fonts.ready);
+window.READY=Promise.all([FONTS,ASSETS]).then(()=>VX3.boot()).then(()=>{VXL.init();HUD.init();STORY.build();VX3.hook();seek(0);return true})
+  .catch(e=>{console.error('READY failed',e&&e.stack||e);throw e});
+if(!/render/.test(location.search)){const st=document.getElementById('stage');const fit=()=>{const s=Math.min(innerWidth/W,(innerHeight-40)/H);st.style.transform=`scale(${s})`};fit();addEventListener('resize',fit);
+ let playing=false,t0=0,base=0;const sk=document.getElementById('sk'),tm=document.getElementById('tm');
+ document.getElementById('pl').onclick=()=>{playing=!playing;t0=performance.now();base=+sk.value/1000*TOTAL};
+ sk.oninput=()=>{base=+sk.value/1000*TOTAL;t0=performance.now();seek(base)};
+ const loop=n=>{if(playing){const t=base+(n-t0)/1000;seek(t%TOTAL);sk.value=(t%TOTAL)/TOTAL*1000}tm.textContent=(sk.value/1000*TOTAL).toFixed(1)+'s / '+TOTAL.toFixed(1)+'s';requestAnimationFrame(loop)};READY.then(()=>requestAnimationFrame(loop))}
+else document.getElementById('ui').remove();
+</script></body></html>

@@ -1,0 +1,42 @@
+---
+name: world-video
+description: (v1, 2026-12-22) Turn ANY content — a news item or URL, a geography/history/science fact, a programming tutorial, a school-lesson HTML, a PDF or plain text — into a cinematic narrated video built from real CC0 3D models + procedural 3D worlds (Three.js, deterministic), with Gemini male TTS, SFX, and the user's Reels template by default. Generalises lesson-video; reuses its TTS/alignment/QA/reels.
+---
+
+# World video studio — any content → a cinematic narrated 3D-world video
+
+Toolkit root: `WV=/workspace/tools/world-video` (move it anywhere; set `WV_KIT` / `LV_KIT` if lesson-video is not its sibling).
+CLI: `python3 $WV/bin/wv.py <cmd> <proj>` · assets: `python3 $WV/bin/assets.py …` · ingestion + fact gate: `python3 $WV/bin/ingest.py …`
+lesson-video (`/workspace/tools/lesson-video`) stays untouched; wv.py imports its `lv.py` as a library.
+
+| doc | open when |
+|---|---|
+| `docs/00-pipeline.md` | ALWAYS first: stages 0–9, gates, commands, time budget |
+| `docs/01-stage0-questions.md` | Stage 0: the fundamental questions, one at a time, + question bank per content type |
+| `docs/02-ingest-and-facts.md` | reading the input (HTML / URL / PDF / text), facts.md, `ingest.py verify` |
+| `docs/03-world-brief.md` | Stage 1: world, guide, camera journey, palette, diegetic text, beat sheet, anti-cliché rules |
+| `docs/04-assets.md` | Stage 2: CC0/permissive 3D model sourcing (MANDATORY online-first), licences, CREDITS, fallbacks |
+| `docs/05-procedural-library.md` | the Three.js procedural modules (globe, terrain, architecture, figure, animals, molecules, space, machines, code panel, data viz) |
+| `docs/06-2d-3d-mixing-and-render.md` | 3D hero vs 2D camera world, render budgets, chunked rendering, local GPU render |
+| `docs/07-engine-and-formats.md` | engine API, formats (9:16 / 16:9 / 1:1 / 4:5), fa-RTL / en-LTR, intro/outro/HUD, world() |
+| `docs/08-narration-tts.md` | narration rules (fa + en), Gemini TTS, quota, voice-less fallback |
+| `docs/09-qa-and-delivery.md` | QA gates (check, verify, motion, stills, sync), encoding, deliverables |
+| `docs/10-asset-sources-tested.md` | which online sources actually worked on 2026-12-22 and which need keys |
+| `lib/procedural/README.md` | one section per module: API, example code, still |
+| `examples/demo/` | worked example: «نخستین سفر به دور زمین» (globe + CC0 ship), ~38 s, fact-checked against Wikipedia |
+
+## Non-negotiable rules
+1. **Stage 0 is a conversation, one question at a time.** Ask only FUNDAMENTAL questions (audience & prior knowledge, the ONE idea, the 3-second hook, narrative shape, the world/metaphor with 2–3 concrete options YOU generate from the content, accuracy/source, format/language/length). Each question carries your own suggested answers as numbered choices with the recommended one marked «(پیشنهاد من)» / "(recommended)". Wait for the reply before the next question. Max ~6; skip anything the content or memory already answers. "Go with defaults" ends Stage 0.
+2. **Facts only from the provided content** (or from sources the user asked you to research, each ingested and cited). For URLs/news every narrated claim is quoted verbatim in `src/facts.md`; `ingest.py verify` must print VERIFY OK before TTS. Never invent a number, date or name.
+3. **3D assets online-first (user decision).** If online, `assets.py get` MUST be tried for every hero object (Poly Haven → Poly Pizza (key) → NASA → Khronos samples → Sketchfab CC0/CC-BY (token) → Smithsonian CC0-verified). Licence verified and recorded in `CREDITS.md`; CC-BY credits shown in the outro/description. Only if offline or nothing suitable → procedural modules. NC/ND/SA and "all rights reserved" are rejected.
+4. **Code-driven, deterministic:** every frame = pure function of time (`window.seek(t)`); no clocks, no Math.random at render, no CSS animation; seeded rng at build only. No generative video/image models as scene engines.
+5. **Default output = the user's template** (ask only if they might want otherwise): 1080×1920 Reels, Persian RTL, Vazirmatn, light theme, intro with title/source/creator, thanks outro, creator credit «مهندس علی احمدی - ایلام ایوان», Gemini TTS male voice Charon (male voices only), SFX only (no music), H.264 CRF 26 + AAC 128k, reels split per chapter. Supported alternatives: 1920×1080 / 1:1 / 4:5, English LTR.
+6. **No AI-card look** (docs/03): no title-top / visual-middle / cards-bottom layouts, no bullet cards, one keyword on screen at a time (diegetic label), a continuous camera through one world, varied shot sizes, cuts only when motivated.
+7. **Render in chunks** that fit the shell limit: `wv.py chunk` (resumable JPEG frames, 2 workers, ≤100 s) → `wv.py encode` → `wv.py assemble`. Never two render calls at once. Never claim quality or sync you did not check with stills (read_file) and the gates.
+8. Deliver: final mp4 (+ reels zip when chaptered), the narration as one plain text block, the source link(s), and credits for any CC-BY asset.
+
+## Stage map (details in docs/00)
+0 questions → 1 ingest + facts → 2 world brief + beat sheet → 3 assets (online-first) → 4 narration → 5 project + scenes/story → 6 TTS + timing (or voice-less) → 7 QA (check, verify, motion, stills) → 8 mix + chunked render → 9 assemble, reels, deliver.
+
+## Outside Hark
+Linux/macOS, Python 3.10+, `pip install playwright numpy faster-whisper beautifulsoup4 trafilatura pypdf lxml pillow`, `python3 -m playwright install --with-deps chromium`, ffmpeg, Node 18+ (npm for gltf-transform; `assets.py doctor` installs it into `$WV/.node`). `export GEMINI_API_KEY=…`; optional `POLYPIZZA_KEY`, `SKETCHFAB_TOKEN`, `SI_API_KEY`. Local GPU render: `WV_GPU=1 WV_CHANNEL=chromium` (docs/06).

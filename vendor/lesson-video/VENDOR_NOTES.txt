@@ -1,0 +1,69 @@
+---
+name: lesson-video
+description: (v3) Turn a Persian lesson HTML file into a narrated, code-driven motion-graphics video (1080x1920, light theme, Reels/Stories) with Gemini male TTS, intro + HUD + creator credit, per-chapter reels. Start automatically whenever a lesson .html arrives.
+---
+
+# Lesson video studio (v3, 2026-12-21) — درس HTML → ویدیوی آموزشی موشن‌گرافیک با گفتار
+
+This folder is a complete, tested toolkit. Two finished lessons are inside as gold-standard references. Read the docs in this order the first time in a session; afterwards open only the one you need.
+
+| doc | when to open |
+|---|---|
+| `docs/00-pipeline.md` | ALWAYS first: the 14-stage runbook with gates and time budget |
+| `docs/01-engine-api.md` | writing any scene: every function, constants, HUD safe area, typography scale, META |
+| `docs/03-scene-patterns.md` | choosing and coding each scene's visual: 53 patterns with real code from lessons 07/08, index of all 87 example scenes, motion grammar, anti-patterns |
+| `docs/04-narration.md` | writing narration.js (TTS rules, acronyms, numbers, voices, quota) |
+| `docs/05-storyboard.md` | storyboard format + content→visual decision table |
+| `docs/07-qa.md` | before delivery: visual, sync, delivery checklist |
+| `docs/08-troubleshooting.md` | any error |
+| `docs/09-user-voice.md` | user sends their own recording |
+| `docs/11-three-3d.md` | real 3D (Three.js) hero scenes; §8 cinematic 3D world |
+| `docs/12-cinematic-2d.md` | "no AI-card look" cut: whole body as one 2D drawn world under a virtual camera + 3D hero handoffs (`examples/cine2d/`) |
+| `examples/lesson08/` | safety lesson: narration, storyboard, 41 scenes code, timing |
+| `examples/lesson07/` | occupational-health lesson: meta, narration, ~48 scenes code |
+| `examples/quality_p4/` | مدیریت کیفیت (مدیریت تولید پودمان ۴): newest gold standard — meta, narration, 41 scenes written in parallel (scenes_A/B/C + BRIEF_common.md), ruler-band theme in kit.js |
+| `reference/safety_lesson08_source/` | the approved lesson 08 project exactly as delivered (runnable: `lv.py check`/`still` on a copy) |
+
+CLI: `L=/workspace/tools/lesson-video/bin/lv.py` → `python3 $L <cmd> <projdir>`
+Commands: `doctor`, `new`, `check`, `tts`, `uservoice`, `timing`, `mix`, `qa`, `still`, `plan`, `render`, `renderall`, `assemble`, `reels`, `package`, `all`. `all` runs check→tts→timing→check→mix→qa→renderall→reels→package and stops on the first failure (tested end to end).
+
+## Trigger and Stage 0 — ask before building (MANDATORY)
+When a lesson `.html` arrives: read it fully first, then send ONE message with every question you have, before creating the project, writing narration or any code. Number the questions, offer the likely default in each so a one-word answer works, and wait for the reply. Typical questions:
+1. Lesson identity: book, grade, پودمان, lesson number and title (show what you read from the HTML/path and ask to confirm; if the HTML is a whole پودمان with no lesson number, ask what the intro's third row should say).
+2. Voice: Gemini TTS male voice (default Charon) or the user's own recording?
+3. Length/depth: cover every section (default) or a shorter cut? Target minutes?
+4. Chapters: confirm the chapter split you plan (list it).
+5. Missing or broken content you found (incomplete lists, empty table cells, exercises left to the student): how to handle (default: fill only from the lesson's own Q&A, else leave out and say so).
+6. Pronunciation of Latin terms, acronyms, names (list the ones you found and your planned reading).
+7. Outputs: full video + per-chapter reels (default)? Anything else?
+8. Theme: proposed main colour and band motif for this پودمان (e.g. hazard stripes for safety, ruler for quality) — OK?
+Do not start building until the user answers (or says "go with defaults"). After that, run the whole pipeline without further questions unless a key, quota or sign-in blocks you.
+
+## Stage 1.5 — visual direction before code (MANDATORY, prevents generic/irrelevant animation)
+Before any scene code, write `storyboard.md` with, for EVERY content scene: (a) the ONE visual metaphor taken from the lesson's own nouns and examples (Persepolis column, an iron, a pizza with a clock, a tomato-paste can on a scale, a fishbone, a two-winged bird) — never a generic card/list as the main visual; (b) 3–6 beats, each tied to an exact narration phrase (`s.cue`); (c) the pattern family from 03-scene-patterns. Rules: every object on screen maps to a spoken phrase; no pattern family twice in a row; at most ~25 words of text visible at once. A reviewer pass (you or a separate agent) rejects any scene whose visual could belong to any lesson.
+
+## Non-negotiable rules
+1. Facts come ONLY from the HTML. Invent nothing. Incomplete lists are completed only from the lesson's own Q&A, and you say so in the delivery.
+2. Code-driven animation only: HTML/CSS/SVG/JS through engine.js, deterministic `window.seek(t)`. No generative video or image models as scene engines.
+3. 1080×1920, 30 fps, light theme, Persian RTL, Vazirmatn (`Vaz`), H.264 yuv420p + AAC 48 kHz.
+4. Voice: Gemini TTS, MALE voices only (default Charon). Never a female voice.
+5. First scene = `introScene()` (book, پودمان, درس, «طراحی و ساخت: مهندس علی احمدی · ایلام، ایوان»), no speech; voice starts at META.delay = 6 s.
+6. HUD for the whole video after the intro: book · پودمان · lesson at top, chapter progress + label, creator pill «سازنده: مهندس علی احمدی · ایلام، ایوان» at bottom. Scene content stays inside y 200–1600.
+7. No music (no licensed track available). SFX = bundled synthesized whoosh/pop only.
+8. Not a slideshow: every content scene has one dominant visual metaphor that moves on the spoken words (`s.cue`), plus a HEAD. Never two consecutive scenes with the same pattern.
+9. Before render, `lv.py motion` must pass (see 07-qa §E). Sync is verified by tooling (mix/assemble gates) and by the manual check in 07-qa §D before delivery. Never claim a render or sync you did not verify.
+10. Encoding standard: render chunks H.264 CRF 26 preset medium yuv420p (tv range), final AAC 128k, reels CRF 24 (≈60 MB for a 13-min lesson, no visible loss).
+11. Deliver: final mp4 + reels zip (display_file) + the full narration as ONE plain text block. Project zip only on request.
+
+## Outside Hark (any agent)
+- Requirements: Linux, Python 3.10+, `pip install playwright numpy faster-whisper`, `python3 -m playwright install --with-deps chromium`, ffmpeg, Node 18+.
+- Put the folder anywhere; lv.py finds the kit from its own location (or set `LV_KIT`). Paths written as /workspace/tools/lesson-video in the docs mean this folder.
+- Gemini key: `export GEMINI_API_KEY=...` (free TTS quota ≈10 requests/day per model; the tool falls back across models).
+- Shells that kill long commands: render in rounds (`lv.py render <proj> <jobidx...>`, ≤2 jobs per command), then `assemble` and `reels`.
+- Parallel scene writing: see docs/00-pipeline.md "Parallel scene writing" and bin/combine.py.
+
+## Working rhythm inside Hark
+- Long steps (tts, timing, renderall, all) run as background shell commands; wait with wait_for_subagents on the shell task name. Never foreground a render.
+- Write scenes in up to 3 files with prefixed helper names; subagents may write chapter files in parallel if given 01/03 docs + storyboard + narration.
+- Look at qa sheets and stills yourself with read_file; fix and re-check before rendering.
+- After delivery: append the lesson to the project's lesson tracker and today's memory log.

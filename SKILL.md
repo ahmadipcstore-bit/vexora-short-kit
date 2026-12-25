@@ -1,0 +1,349 @@
+---
+name: vexora-short
+description: (v1.6, 2026-12-25) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
+---
+
+# VEXORA SHORT-VIDEO STUDIO — STRICT SPEC
+
+> Language of this file: **MUST** = mandatory, a video that breaks it is not delivered. **NEVER** = forbidden. **SHOULD** = default, deviate only with a written reason in `brief.md`.
+> These rules are the owner's decisions (علی احمدی, 2026-12-23). An agent NEVER relaxes, "simplifies" or reinterprets them. When a rule and convenience conflict, the rule wins. When two rules conflict, the higher-numbered section loses to the lower-numbered one.
+
+Kit root: `VX=<this folder>` (self-contained; the parts of lesson-video / world-video it needs are copied in `vendor/`; it NEVER imports a sibling toolkit).
+CLI: `X="python3 $VX/bin/vx.py"`, project dir `P=<work>/<slug>`. Docs `docs/00–07` hold extra detail; this file is the binding contract.
+
+---
+
+## 0. Identity of the page (fixed values — copy exactly)
+
+| item | value |
+|---|---|
+| Page name | **VEXORA** |
+| Tagline (Persian) | «فراتر از دنیای امروز» |
+| Full title | «VEXORA \| فراتر از دنیای امروز» |
+| Handle | **@vexora_ir_** (lowercase, trailing underscore — NEVER drop it) |
+| Spoken name | «وِکسورا» (with diacritic for TTS) |
+| Subjects | technology, AI, science, facts, daily news |
+| Logo | chrome "V" with orbit ring, cyan-blue → purple gradient. Source `assets/brand/vexora_logo_source.webp`; processed by `bin/brand.py` → `lib/brand/vexora_mark_240.png` (emblem) + full logo. NEVER redraw, recolour, stretch or replace the logo. |
+| Brand colours | cyan #29d3ff, electric blue #3b6cff, violet #8a3dff, white #ffffff on black #000000 |
+| Font | Vazirmatn (bundled in `lib/fonts/`) — Persian text NEVER in any other font |
+
+---
+
+## 1. Scope
+
+1.1 **Any topic, any input**: free text, URL, PDF, HTML, or a bare topic. Ingest with `$X ingest`.
+1.2 **Every video is standalone and complete**: no "part 1", no "as I said before", no reference to other videos.
+1.3 **Length is free, 30 s – 180 s**, chosen by the agent from the amount of real content. Default target 45–75 s. NEVER pad to reach a length; NEVER cut a fact mid-explanation to shorten.
+1.4 One video = **one idea**. If the input holds several stories, pick one (ask — §2) or make several videos.
+
+---
+
+## 2. Questions to the user
+
+2.1 Read the WHOLE input before asking anything.
+2.2 Ask ONLY what the content does not answer AND what changes the video fundamentally (angle, which story, contradictory sources).
+2.3 **ONE question per message**, numbered options you propose from the content, your recommendation marked «(پیشنهاد من)». The user answers with a number. NEVER put two questions in one message.
+2.4 NEVER ask about: script approval, length, resolution, voice, music, palette, layout, logo, ending, subtitles. Those are decided here.
+2.5 If nothing is open (and the user has asked to build/start): do not ask extra questions; build, and state in one line which angle you chose.
+2.6 NEVER start building files until the user has explicitly asked to start/build for the current topic (owner rule — a bare topic or brainstorming question alone is not permission to create files).
+
+---
+
+## 3. Facts (zero tolerance)
+
+3.1 Every factual statement — spoken OR shown on screen (labels, chip markings, numbers on objects) — MUST come from the given content or a fetched source. NEVER from model memory.
+3.2 Bare topic → fetch real sources (Wikipedia first, then official / primary pages) and ingest each: `$X ingest $P <url> --as extra`.
+3.3 `src/facts.md` table, one row per claim:
+```
+| id | sent | claim (as narrated) | quote from source (verbatim) | source |
+| F1 | 1    | …                   | … exact English/Persian text … | Image sensor |
+| R1 | 0    | hook (no factual claim) | — | — |
+```
+- `sent` = 0-based sentence index(es). Every content sentence (all except the CTA) MUST be covered by ≥ 1 row.
+- Quotes verbatim (split around citation marks like `[20]` with ` … `).
+- Every digit and quantity word spoken (میلیون، درصد، نصف، دو برابر …) MUST appear in a claim cell.
+- A second table "Visual-only facts" for things shown but not said (e.g. microlenses, RGGB tile) — also sourced.
+3.4 **NEVER invent** numbers, specs, model names, dates, brand names, capacities (e.g. NO "256G", NO "VX-ISP 2026"). Chip/part markings use generic words only: «ISP», «MEMORY», «SoC», «SENSOR».
+3.5 GATE: `$X verify $P` → `VERIFY OK` BEFORE any TTS call. TTS quota is precious; an unverified script is NEVER voiced.
+3.6 Every visual must be physically true (e.g. a lens image is upside-down on the sensor; Bayer tile = R G / G B; light travels in straight lines between surfaces).
+
+---
+
+## 4. Script (the agent writes it; no approval round)
+
+4.1 Persian, colloquial and energetic (Instagram register: «می‌شه»، «یه»، «اون»), second person («تو»). No formal/bookish prose.
+4.2 **Sentence 1 = the hook**, audible inside the first second: a surprising fact, a question, or "you do X every day, but …". NEVER a greeting, title, «سلام», «امروز می‌خوایم…», or channel intro.
+4.3 Sentences 8–17 words, ONE idea each, each one **showable** (it gets its own visual event — §7).
+4.4 Structure: hook → 3–8 explanation beats in causal order → one-line payoff («پس دفعهٔ بعد که…») → CTA (last item).
+4.5 CTA sentence MUST be the last array item and MUST contain the words لایک، کامنت، فالو and the spoken name. Default:
+«اگه برات جالب بود لایک کن، نظرت رو کامنت کن و وِکسورا رو فالو کن!»
+4.6 Latin terms in Persian spelling for TTS (آی‌اس‌پی، اچ‌دی‌آر، جِی‌پِگ); the Latin form MAY appear as a label sub-line.
+4.7 Diacritics on unusual words for pronunciation (بِیِر، وِکسورا). ZWNJ (نیم‌فاصله) correct everywhere (می‌شه، داده‌ها).
+4.8 File `narration.js`: `window.NARR = [ "…", "…" ]`, exactly one sentence per item.
+4.9 Word budget: after tempo, speech ≈ 2.9 words/s → words ≈ 2.9 × seconds (≈200 words ≈ 70 s).
+4.10 NEVER ask the user to approve the script. Deliver the narration text with the video (§13).
+
+---
+
+## 4b. Scenario engine — an engaging story for ANY topic (MUST; added v1.4)
+
+Do this after the sources are ingested and BEFORE `narration.js`. Record it in `brief.md` «Scenario». No approval round (§4.10).
+
+**4b.1 Find the core.** List 5–8 sourced facts that would surprise a normal viewer. Pick ONE as the spine; everything that does not serve it is cut.
+**4b.2 Three hooks, then pick.** Write H1–H3 with three different patterns and keep the one that is most specific, shortest and fully paid off by the video:
+- Contradiction: «X رو هر روز می‌بینی، ولی برعکسِ چیزی که فکر می‌کنی کار می‌کنه.»
+- Stakes on the viewer: «همین الان تو گوشیت یه … داره …»
+- Impossible-sounding number or scale (sourced).
+- Open question with a concrete image: «چرا … وقتی …؟»
+- Start in the middle of the action: «این شن چند ماه دیگه مغز یه گوشیه.» (only if sourced)
+A hook that claims anything is a fact: it needs an F-row (§3). NEVER promise what the video does not deliver.
+**4b.3 Choose the story shape by topic type:**
+
+| topic type | shape (in order) |
+|---|---|
+| how something works | hook → follow ONE thing on its journey → each stage changes it → payoff |
+| why / mystery | strange effect → obvious answer → why it is wrong → real cause → payoff |
+| news | what happened → the part people miss → why it matters to the viewer → what is still unknown |
+| comparison / ranking | the question → from weakest to best, one deciding difference each → the best last → for whom |
+| history / invention | the moment it almost failed or began → 3 turning points → where you meet it today |
+| science or nature fact | familiar scale → step down or up the scales → the astonishing level → back to the viewer |
+| myth vs truth | the belief → a test → what really happens → what to do instead |
+| person / company | one decisive choice → consequence → next choice → today |
+| abstract idea (economy, AI, psychology …) | ONE concrete person or object in a situation → the idea acts on it → zoom out to the rule |
+
+**4b.4 Retention.** Sentence 1 or 2 opens a question that is answered only near the end. Every sentence answers something and raises the next («ولی…»، «واسه همین…»، «اما یه مشکل هست»); if two sentences can swap places, the chain is broken. A turn or new surprise every ≈ 15 s. The payoff line calls back to the hook's image.
+**4b.5 Visual translation (one row per content sentence): `| V<i> | object the viewer sees | what it DOES | state change (A → B) |`.** The action must be a visible verb (opens, splits, travels, fills, breaks, lights up, morphs), AND state change MUST show what transforms from state A to state B (never just a spinning object). A sentence with no visible action or state change is rewritten, not decorated with a label. Sound off, the pictures alone must tell what happens (`mute test`).
+**4b.6 Nothing is "unshowable".** Take the first that fits: hero asset (`VXS.*`) → verified CC0 model → `lib/procedural` module (globe, terrain, architecture, figure, animals, molecules, space, machines, dataviz) → device (`VXD.morph` for feelings and concepts, `VXD.network` for links, `VXD.stream` for flows, `VXD.compare` for sourced magnitudes, `VXD.road` for steps and time) → a new model built to §6b.2. Devices are support: at least half of the video shows the topic's real objects whenever it has any. A procedural module MUST still pass the look gate (§6b.8).
+**4b.7 Tone follows the subject.** Accidents, illness, death, war: calm, factual, no hype words, no playful SFX, no shock hook.
+**4b.8 SCENARIO GATE (v1.6): locked checkpoints + `$X script $P` → SCRIPT OK.** Do NOT rush from facts to `story.js` in one burst; stop at (1) Concept (`so-what` + `spine` + 3 hooks), (2) Mute Test (`V0..Vn` with `A → B` state change), (3) Visual frame (`qa/look_sheet.jpg`). Replace vague 1–5 self-scores with binary evidence in `brief.md` (`evidence check`: ≥ 3 hero details, exact ~15 s turn, zero decoration-only shots) AND a separate strict-editor critic pass (`critic flaws`: list ≥ 3 real weaknesses and how each was fixed) before TTS.
+
+## 5. Output format (fixed)
+
+| property | value |
+|---|---|
+| Resolution | **720 × 1280** portrait (9:16) |
+| Frame rate | 30 fps constant |
+| Video | H.264, yuv420p, CRF 24, preset slow |
+| Audio | AAC 128 kbps, 48 kHz stereo |
+| Container | .mp4, faststart |
+| Render time | **no cap — quality over speed** |
+
+---
+
+## 6. Visual style (semi-realistic continuous 3D)
+
+6.1 **One continuous 3D world, one camera journey.** Stations (scales) joined by MOTIVATED transitions: light-dive into a lens, dive into a die, ride a data stream, pull-back. NEVER hard cuts between unrelated scenes, NEVER slides.
+6.2 **NEVER**: cards, bullet lists, text slides, flat infographics, PowerPoint look, stock "explainer" icons.
+6.3 **NEVER the grey technical-drawing look.** NEVER plain grey untextured primitives. (Owner rejected it.)
+6.4 **Real colours and materials** for every object — PBR `MeshPhysicalMaterial` (metalness, roughness, clearcoat, transmission, iridescence). Use the presets `VX3.mat.*` (docs/04): aluminium, titanium, steel, gold, copper, frostedGlass, blackGlass, glass, lensGlass, siliconDie, ceramic, pcb, epoxy, polyimide, mlcc, dye, emissive.
+6.5 **Mandatory reference study** in `brief.md §1` BEFORE modelling: for each hero object its real colours (hex), materials + PBR values, proportions, telltale details, source. No study → no modelling.
+6.6 Assets: prefer real **CC0** models/textures/HDRIs (Poly Haven, NASA, Khronos samples). Licence MUST be verified and recorded (CREDITS). If none fits, build procedurally WITH detail: bevels, lips/rings, markings (canvas textures), roughness noise, instanced small parts, contact shadows.
+6.7 Lighting: HDRI studio environment + warm key + two coloured rim lights, ACES tone mapping, sRGB, PCF soft shadows, contact shadows. Per-station `environmentIntensity` 0.3–0.85 so glass/metal never wash out to white.
+6.8 Bloom ONLY on emissive > 1 (threshold 1.0). Strong bloom + bright environment = milky haze → NOT allowed. Every close-up MUST have readable contrast (no milky/white veil).
+6.9 Portrait is narrow: visible width ≈ 0.36 × camera distance at fov 36. Hero objects MUST fit with margin; pull the camera back.
+6.10 One station visible at a time (`group.visible`) for render speed; station jumps hidden behind `VX.flash` at a dive.
+6.11 Hero surfaces that carry meaning (a photo on a tile, a display) MUST face the camera when narrated — never show the back side.
+
+---
+
+## 6b. Art direction — premium product-film look (MUST; added v1.4)
+
+Output stays **720×1280**. Quality comes from light, models, framing and restraint, not from more objects or effects.
+
+**6b.1 Setup, in this order, in every `story.js`:** `VX3.world()` → `VXS.studio(X,{accent})` → `VXS.floor(X,{y})` → build objects → `VXS.finish(X)`. `VXS.studio` replaces the flat room environment with softboxes, so do not raise key or rim lights afterwards to "brighten"; turn the object toward a softbox.
+**6b.2 Hero assets first.** Phone, chip, wafer, crystal puller and lens MUST start from `VXS.phone/chip/wafer/crystalPuller/lens` (add details on top; NEVER rebuild them from boxes and cylinders). A new hero object is built to the same bar: bevelled or lathe-turned silhouette, ≥ 3 material zones, micro detail (roughness map, markings, small parts). A reusable one SHOULD be added to `lib/vx_studio.js`.
+**6b.3 Framing:** hero poses come from `VXS.frame(obj,{dir,fov,rect})`, never from guessed camera coordinates. Default fov 30. No subject, sign or label may be cut by the frame edge unless it is a deliberate macro close-up of one detail.
+**6b.4 One subject per shot.** At most **2** text labels on screen at once (this overrides label-per-fact habits; the narration and subtitles carry the rest). NEVER a stacked column of chips or a price box plus three badges: that is a card.
+**6b.5 Camera:** slow, weighted arcs and push-ins with eased starts and stops; one move per sentence. The 2 s motion law (§7.3) is met by camera, light or a meaningful part moving. NEVER add bokeh dots, pulses, hops or flashes only to pass a gate.
+**6b.6 Depth:** dark uncluttered background, one accent per topic, floor or environment that gives scale. Macro shots SHOULD use `VXS.dof`.
+**6b.7 Numbers:** a number on screen is ALWAYS its final sourced value. NEVER count-up or scramble digits (intermediate values are invented facts, §3.1); animate opacity or position instead.
+**6b.8 LOOK GATE before full render (v1.6):** `$X look $P`, then open `qa/look_sheet.jpg` as a separate strict critic and record ≥ 3 concrete defects across material truth, lighting/form, single clear subject, framing/clipping, and product-film feel in `brief.md` (with how each was fixed), then re-run. The number check alone is not a pass.
+**6b.9 Render:** frames are supersampled (`META.ss`, default 1.5) and downscaled to 720×1280. Expect about 1.5–2× the render time of §15b L8; tell the user. `META.ss: 1` only for drafts.
+
+## 7. No dead time (motion law)
+
+
+7.1 **Every narration sentence starts its own visual event**: `beat(i, label, t)` at `S(i)` (allowed window −0.35 … +0.6 s).
+7.2 Sub-beats on key spoken words (`Wd(i,'word')`) — something appears, moves, lights up, transforms.
+7.3 **Max 2.0 s without a meaningful visual change** anywhere in the content (gate fails at 2.2 s).
+7.4 The camera is ALWAYS moving (track + built-in hand-held drift). Speed ≥ 0.4 % of distance per second. NEVER a frozen camera.
+7.5 Frames 0–14 (0.0–0.5 s) are the COVER (§10.0). The story's first visual event is at 0.5 s; the first word starts at 0.5–0.6 s.
+7.6 Scenes are keyed to SENTENCE STARTS from alignment, not only to keywords (the earlier world-video demo failed: up to 10 s blank while waiting for a keyword).
+7.7 Gates: `check` (BEAT GATE, CAMERA GATE), `preview` (pre-render motion gate), `motion` (post-render motion + flicker gate). All MUST pass.
+
+---
+
+## 8. Screen layout (720 × 1280, Instagram-safe)
+
+```
+y 0 ─────────────────────────────────  Instagram top UI (Reels header, camera icon)
+y 165 ───────────────────────────────  ← nothing important above this line
+        [ BRAND: emblem + VEXORA ]     ← top brand zone (see 8.2)
+y 250 ───────────────────────────────
+        3D content + diegetic labels   label box x 34–686, y 250–880
+y 880 ───────────────────────────────
+        (3D continues)
+        [ subtitles, ≤ 2 lines ]
+        [ progress bar ]
+y 1055 ──────────────────────────────  ← nothing important below this line
+y 1280   Instagram bottom UI (caption, audio, profile)
+right column x > 636, y > 640: like/comment/share buttons → no labels, chips or text there
+```
+
+8.1 Safe-zone constants live in `lib/vx_engine.js` (`SAFE`) and `VXL.BOX`; `check` enforces them.
+8.2 **Top brand (always visible during content):** emblem (≈ 44–50 px high) + «VEXORA» (Vazirmatn 900, gradient cyan → white → violet). It MUST be ALIVE: orbit ring rotating, gentle glow pulse, a shine sweep every ≈ 3.2 s. It MUST read as the page's signature, NOT as an object in the scene: frame the camera so it never overlaps a hero object's silhouette.
+   - **Position (owner decision 2026-12-23): keep the v1 placement** — centred horizontally, just below the top UI (y ≈ 175–225). Keep hero objects' silhouettes clear of it by camera framing.
+8.3 **Diegetic labels** (`VXL.add`): Persian keyword pinned to a 3D anchor with a dot + leader line; reveal by opacity/rise only (NO clip-path wipe — it cuts Persian glyphs; NO CSS blur). Leader points into empty space, NEVER across the hero object. `check` flags clamps > 40 px → re-aim camera or anchor. Labels on busy textures get a subtle dark backing.
+8.4 **Subtitles:** full narration, Persian RTL, Vazirmatn 800, 31 px, 7 px dark stroke (paint-order) + shadow + bottom scrim. Chunks ≤ 38 characters, ≤ 2 lines, shown from the chunk's first word to the next chunk. Current word highlighted #7fe9ff, spoken words white, coming words 82 % white. Bottom edge ≤ 1055 px. Subtitles stay on top of everything, outro included.
+8.5 **Progress bar:** 540 px, fills right → left (RTL), glowing head, just under the subtitles, above 1055 px; fades out in the outro.
+8.6 Moving objects NEVER pass behind the brand or the subtitles; re-route them.
+
+---
+
+## 9. Background
+
+9.1 NEVER a flat colour, NEVER a static gradient.
+9.2 **Black base always** + 4 accent colour blobs whose centres, radii and strength drift on deterministic seeded noise (`noise1`, `rng(seed)`), vignette, ±1.5/255 dither against banding. Rendered INSIDE the 3D scene.
+9.3 Dark enough for 3D to read: blob strength ≈ 0.06–0.08 linear (higher → lavender haze, forbidden).
+9.4 Accents chosen per topic from the content (`META.accent`): tech/optics = cyan + violet + amber; space = violet + deep blue; medicine = teal + aqua (+ red accent); nature = green + gold; AI = cyan + magenta; energy = orange + blue. Write the choice + reason in `brief.md`.
+
+---
+
+## 10. Start and end
+
+10.0 **COVER (owner decision 2026-12-23): the first 15 frames (0.5 s at 30 fps) are a cover/thumbnail.**
+- Shows the video's MAIN OBJECT (the hero of the story, e.g. the CPU chip for a chip video, the phone for a camera video), rendered in the same 3D world, large, dramatic lighting, centred.
+- A short Persian title (2–6 words, Vazirmatn 900, ≥ 56 px, strong contrast, max 2 lines) saying what the viewer will see, optionally a one-line subtitle; brand logo at the top as usual. No subtitles bar, no progress bar on the cover.
+- Title and object sit inside the centre 720×960 area (Instagram grid crops Reels thumbnails toward ~3:4), and outside the UI zones.
+- Silence or a short riser SFX on the cover; the narration starts at 0.5 s.
+- At frame 15 the camera moves straight from the cover framing into the first beat (no cut, no fade to black); the title flies/fades out within ≈ 0.3 s.
+- Also export the cover as `final/<slug>_cover.jpg` (720×1280, q95) for the Instagram cover picker.
+10.1 **Start after the cover:** hook voice at 0.5 s, first story beat at 0.5 s. NEVER an extra intro card, logo sting, or silent opening beyond the 0.5 s cover.
+10.2 **End sequence** (from OUTRO0 = CTA sentence − 0.3 s, total ≥ 3.6 s, ≈ 3.5–5 s):
+- 0.00–0.95 s: the small top logo flies along an arc to the centre and grows (× ≈ 3.7); the 3D world blurs and dims.
+- 0.90 s: ring burst (3 rings) + ≈ 90 seeded particles + light streak; light sweep over the emblem.
+- 1.05 s «VEXORA», 1.30 s tagline «فراتر از دنیای امروز», 1.50 s **@vexora_ir_** pill.
+- Chips لایک / کامنت / فالو pop EXACTLY on the narrator's words (`Wd(CTA,'لایک')` …).
+- SFX: whoosh at fly-off, boom + shimmer at the burst, pop per chip.
+10.3 The CTA is voiced (§4.5) AND shown. Chips stay out of the right-hand button column.
+
+---
+
+## 11. Voice
+
+11.1 Gemini TTS, prebuilt **male** voice **Fenrir** (excitable). Male voices only. Persian.
+11.2 Endpoint `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`, header `x-goog-api-key` (Hark binds the key; outside: `GEMINI_API_KEY`).
+11.3 **ONE call for the whole narration** (`$X tts $P`), cached by md5(model|voice|text). Budget 1–2 calls per video (free quota ≈ 10 req/day/model).
+11.4 Model chain on 429/404/400: `gemini-3.8-flash-tts` → `gemini-2.5-flash-preview-tts` (`--model gemini-3.1-flash-tts-preview` available). 401/403 → stop and tell the user (key problem).
+11.5 Style: `META.style` = ONE short energetic directive line ending with ":" then the text. **Known trap (verified):** the directive is often read aloud. `align` MUST detect and trim it; the first spoken words MUST be the hook (verify).
+11.6 Pace: raw ≈ 2.3–2.4 words/s → `META.tempo` 1.15–1.2 (atempo, pitch kept) + pause tightening (`maxPause` 0.38 s) → ≈ 2.9 words/s. Tempo NEVER > 1.2.
+11.7 Voice cloning is NOT used (needs paid tier). Fallback voice if Fenrir is unavailable: Puck (Upbeat) — and say so in the report.
+
+---
+
+## 12. Music and SFX
+
+12.1 Calm royalty-free background music, ALWAYS ducked under the voice. (This differs from the lesson-video rule "no music"; it applies to VEXORA shorts only.)
+12.2 Accept music ONLY when the source page states **CC0** (`$X music $P oga:<slug>` checks OpenGameArt's licence field; CC-BY / OGA-BY / GPL rejected). Otherwise `$X music $P gen` (procedural ambient, no third-party rights). Record title, author, page, licence, check date in CREDITS.
+12.3 Mix: voice loudnorm −16 LUFS; music −21 dB, ducked −9 dB (80 ms attack / 450 ms release from the voice envelope), 0.4 s fade-in, 1.4 s fade-out, +2.6 dB lift under the outro; master peak ≤ −0.6 dBFS. Voice MUST stay clearly on top.
+12.4 SFX from the synthesised bank (whoosh, swish, riser, boom, chime, shimmer, pop, tick, blip, zap, shutter, waves) cued on beats (`SFX.push`). Every transition and every label pop SHOULD have a matching SFX; never louder than the voice.
+
+---
+
+## 13. Pipeline (every stage ends in a gate)
+
+| # | stage | commands | gate |
+|---|---|---|---|
+| 0 | read input, ask fundamentals (§2) | — | you can state the one idea, hook, angle |
+| 1 | project + ingest | `$X new $P --slug s` · `$X ingest $P <in>` · `--as extra` per source | sources saved in `src/` |
+| 2 | scenario + script + facts | `brief.md` Scenario (§4b), `narration.js`, `src/facts.md` · `$X script $P` · `$X verify $P` | **SCRIPT OK + VERIFY OK** |
+| 3 | brief | `brief.md`: §1 reference study, §2 world/stations/camera/transitions, §3 beat sheet (one row per sentence + sub-beats + label + SFX), §4 assets/licences, palette reason | complete |
+| 4 | assets | `$X hdri` · `$X model` · `$X photo` · `$X img` · `$X music` | licences recorded |
+| 5 | story | `story.js`: world, camera tracks, `beat()` per sentence, labels, SFX, `VX3._cam` | — |
+| 6 | voice | `$X tts $P` (1 call) · `$X align $P` | **ALIGN OK** (ratio ≥ .6), no spoken prompt left |
+| 7 | QA before render | `$X look` (§6b.8) · `$X check` · `$X beatstills` · `$X preview` · `$X still $P t… --scale 1` | **CHECK OK**, pre-render motion OK, every beat still LOOKED at |
+| 8 | mix + render | `$X mix` · `$X chunk` (repeat → FRAMES DONE) · `$X encode` (repeat → ENCODE DONE) · `$X assemble` | sync gate, format gate |
+| 9 | post-render QA | `$X motion` · `$X frames $P t…` → look at `qa/final_sheet.png` | **MOTION OK + FLICKER OK**, final frames looked at |
+| 10 | deliver | `$X deliver $P` | mp4 + narration + CREDITS |
+
+---
+
+## 14. Render rules (Hark sandbox)
+
+14.1 Shell calls die after ≈ 110 s; background jobs die after ≈ 1200 s → every long step is resumable with `--budget`.
+14.2 **ONE render command at a time.** NEVER launch two `chunk`/`encode` calls together (2 cores; parallel calls corrupted frames — verified).
+14.3 Frames JPEG q95; `encode` turns complete 300-frame blocks into segments and deletes their JPEGs.
+14.4 Story changed after frames exist → delete frames of the affected range (`out/frames/NNNNNN.jpg`, frame = t × 30) AND any `out/segs/s<300k>.mp4` covering them.
+14.5 NEVER let a moving object come within ≈ 0.5–0.7 units of the camera (near-plane blowout → white frames). Fade/shrink by camera distance.
+14.6 FLICKER GLITCH → delete those frames + segment, re-render.
+14.7 Measured: ≈ 2.5–4 s per frame per worker; 75 s video ≈ 1.5–2 h. Warn the user about time before long renders; check token budget.
+
+---
+
+## 15. Quality gates (all MUST pass; scripts are necessary, not sufficient)
+
+| gate | passes when |
+|---|---|
+| facts | every quote found in sources; every content sentence covered; numbers/quantity words in claims |
+| page | no JS errors, no CUE MISSING |
+| look | `look` numbers OK and every frame on the sheet scored ≥ 4 (§6b.8) |
+| beats | each content sentence has a beat within −0.35…+0.6 s of its start; no gap > 2.2 s; first story event at 0.5 s (after the cover) |
+| camera | composite camera moves everywhere in the content |
+| labels | no label clamped > 40 px; leaders clear of hero objects |
+| safe zones | brand ≥ 165 px from top; subtitles ≤ 1055 px, ≤ 2 lines; nothing in the right button column |
+| motion (pre/post) | every 2-s window of the content changes (mean abs diff ≥ 2.2/255) |
+| flicker | no black/white glitch frames |
+| sync | voice onset within 0.4 s of first aligned word; page total = audio total |
+| format | 720×1280 h264 yuv420p 30 fps, AAC, correct duration, audio not shifted |
+
+**Visual review (MUST, by looking with read_file):** every beat still, preview contact sheets, full-res stills of every label, ≥ 15 frames from the FINAL mp4. Check: labels readable and clear of objects, Persian shaping + ZWNJ correct, nothing under Instagram UI, brand clear of the scene, no milky/washed-out close-ups, no black/white frames, meaningful surfaces facing camera, transitions read as motivated dives, outro complete.
+
+---
+
+## 15b. Lessons from field runs (2026-12-23, sand_to_chip review) — MUST
+
+L1. **Hero detail gate:** every hero object has ≥ 3 real, visible details beyond its base shape (lips/rims, seams, markings, textures, small parts, wear). A plain cylinder/bucket/rod is NOT a model. Examples of failures: silicon ingot = smooth grey cylinder (needs a polished mirror surface, seed-end cone, tail cone, faint growth ridges); arc furnace = plain black tub (needs electrodes, refractory lining, glow, steel shell ribs); wire saw = two rollers (needs the wire web, guide grooves, slurry sheen).
+L2. **No low-poly look:** natural materials (rock, metallurgical silicon chunks, sand) use enough geometry + displacement/normal + roughness noise; NEVER visible flat facets like an old game model.
+L3. **Material truth:** a polished silicon wafer is a mirror-grey disc with rainbow/iridescent reflection, NEVER matte white. Check every hero material against the reference study before rendering.
+L4. **Haze gate:** every frame of the content must keep contrast. Fail when a frame's luma standard deviation is low AND mean luma high (milky/washed-out), e.g. the 99.9999999 % purity scene and the "size of a fingernail" scene went beige/white and their text was unreadable. Fix with lower environment intensity, darker background, less bloom/fog.
+L5. **Logo-zone gate:** nothing passes through the brand area (y 165–250, centred): no hanging rods, cables, light beams, particles or objects. Re-frame the camera or end the rod below the zone. (Failures: Czochralski seed rod and lithography UV beam crossed the logo.)
+L6. **In-scene text readability:** diegetic numbers/words must be readable at phone size (≥ 22 px at 720 width, contrast ≥ 4.5:1); faint text on a bright scene is forbidden.
+L7. **Flicker root cause:** black frames came from a bad material (silicon chunks). After any new material, render 30 test frames around its first appearance and run the flicker gate before the full render.
+L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈ 2 h). Mention time before starting; use `VX_GPU=1` where a GPU exists.
+
+---
+
+## 16. Deliverables
+
+16.1 `final/<slug>.mp4`.
+16.2 The full narration as ONE plain text block (in the chat message, and `final/<slug>_narration.txt`). Do **NOT** send `final/<slug>_cover.jpg` to the user unless explicitly requested.
+16.2b Instagram caption in its own separate plain-text bubble/message with **no extra intro or outro text** (ready to copy). Its **first line MUST be very short** (short topic title + 1 emoji) so it does not cover the Reels video view.
+16.2c YouTube Shorts caption/title (**maximum 100 characters**) in its own separate plain-text bubble/message with **no extra intro or outro text** (ready to copy).
+16.3 `final/CREDITS.md`: models, HDRI, photos, music + licence, voice model + voice, font, engine, SFX, fact sources.
+16.4 Report honestly: TTS model actually used, music source/licence, duration, render time, which gates passed, which frames were looked at, and what was NOT verified (e.g. nobody listened to the audio).
+
+---
+
+## 17. Absolute NEVERs (summary)
+
+- NEVER ask for script approval; NEVER ask more than one question per message.
+- NEVER invent a fact, number, spec or marking.
+- NEVER use cards/slides/bullets, grey primitives, or the technical-drawing look.
+- NEVER leave > 2 s without visual change; NEVER freeze the camera.
+- NEVER skip the 15-frame cover; NEVER an intro longer than it; NEVER skip the logo-burst CTA ending.
+- NEVER a female voice; NEVER music without a verified CC0 licence (or procedural).
+- NEVER text inside Instagram's UI zones; NEVER a hero object overlapping the brand.
+- NEVER two render commands at once.
+- NEVER claim quality, sync or a gate you did not run and look at.
+- NEVER build files before the owner says start for the current topic.
+
+---
+
+## 18. Engine API quick reference (details docs/03)
+
+`S(i)`/`SE(i)` sentence start/end · `Wd(i,'frag',occ)`/`WdE` word times · `beat(i,label,t)` · `OUTRO0`, `CTA`, `TOTAL` · `VX.on(prio, fn)` (story 10, render 20, labels 30, HUD 40, subs 50, outro 60) · `VX.flash(t,t0,dur,'r,g,b')` · `VX3.world({palette,seed,strength,hdri,envIntensity,exposure,key,rimI,bloom,transmissionScale})` · `X.rig(center,scale,{…})` · `VX3.cam(keys)` · `VX3._cam = t=>…` (REQUIRED) · `VX3.mat.<preset>()` · `VX3.slab/rbox/lens/tube` · `VX3.tex.canvas/noise`, `VX3.img(name)` · `VX3.contactShadow` · `VXC.cover({title,sub,shot:{p,l,fov},push,move,hero,light})` (§10.0, call last; `COVER`=0.5 s, voice at `VOICE_AT`) · `VXL.add({text,at,t0,t1,off,sub,size})` · `SFX.push({t,kind,gain})`. Randomness ONLY via `rng(seed)` / `noise1(x,seed)` — every frame is a pure function of time.
+
+## 19. Outside Hark
+Linux/macOS, Python 3.10+, `pip install playwright numpy faster-whisper pillow beautifulsoup4 trafilatura pypdf lxml`, `python3 -m playwright install --with-deps chromium`, ffmpeg, Node 18+, `export GEMINI_API_KEY=…`. GPU: `VX_GPU=1`. Run `$X doctor` first.
+
+Worked example: `examples/phone_camera/` («وقتی با گوشی عکس می‌گیری، داخلش چه اتفاقی می‌افته؟», 74.6 s).
