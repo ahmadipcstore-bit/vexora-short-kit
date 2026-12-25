@@ -189,21 +189,32 @@ def verify_license(c, allow_sa=False):
         return (False, f'license check failed: {str(e)[:150]}')
 
 # ------------------------------------------------------------------ gltf-transform
+def _win_cmd(exe, *args):
+    if os.name == 'nt' and exe.lower().endswith(('.cmd', '.bat')):
+        return ['cmd', '/c', exe, *args]
+    return [exe, *args]
+
 def gt_bin():
-    for p in [f'{WV}/.node/node_modules/.bin/gltf-transform', shutil.which('gltf-transform') or '']:
+    cands = [
+        f'{WV}/.node/node_modules/.bin/gltf-transform.cmd',
+        f'{WV}/.node/node_modules/.bin/gltf-transform',
+        shutil.which('gltf-transform') or '',
+    ]
+    for p in cands:
         if p and os.path.exists(p): return p
     return None
 
 def gt_install():
     if gt_bin(): return gt_bin()
-    if not shutil.which('npm'): return None
+    npm = shutil.which('npm')
+    if not npm: return None
     print('  installing @gltf-transform/cli into', f'{WV}/.node', flush=True)
-    subprocess.run(['npm', 'install', '--prefix', f'{WV}/.node', '@gltf-transform/cli@4', '--no-audit', '--no-fund'], capture_output=True, timeout=300)
+    subprocess.run(_win_cmd(npm, 'install', '--prefix', f'{WV}/.node', '@gltf-transform/cli@4', '--no-audit', '--no-fund'), capture_output=True, timeout=300)
     return gt_bin()
 
 def gt(*args):
     b = gt_bin()
-    r = subprocess.run([b, *args], capture_output=True, text=True, timeout=300)
+    r = subprocess.run(_win_cmd(b, *args), capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
     if r.returncode: raise RuntimeError('gltf-transform ' + ' '.join(args[:2]) + ': ' + (r.stderr or r.stdout)[-400:])
     return r.stdout
 

@@ -44,3 +44,41 @@ Everything is a pure function of time; `seek(t)` draws a frame. Build randomness
 `VXS.studio` · `VXS.floor` · `VXS.finish` · `VXS.dof` · `VXS.frame` · `VXS.phone/chip/wafer/crystalPuller/lens`. Signatures are in the file header; rules in SKILL §6b.
 
 Devices for abstract ideas (lib/vx_devices.js): `VXD.morph` · `VXD.network` · `VXD.stream` · `VXD.compare` · `VXD.road`. Signatures are in the file header; when to use: SKILL §4b.6.
+
+## Motion, GLB & Cinematic FX Layer (v1.7 — `lib/vx_motion.js`, `lib/vx_fx.js`)
+
+Loaded automatically by `templates/project/index.html` after `vx_studio.js`. 100% deterministic (pure functions of `t`).
+
+### `VXM` (`lib/vx_motion.js`) — weighted motion, rigged GLB, PBR trios
+- **Easing:** `VXM.ease.{linear, outCubic, inOutCubic, outQuart, inOutQuart, outExpo, inExpo, outBack, anticipate, outElastic, weighted}`
+- **Beat / Spring / Secondary:**
+  - `VXM.beatP(t, t0, dur, easeFn)` → `0..1` eased progress
+  - `VXM.springAt(t, t0, {freq, damp})` → damped spring pop/settle (`0 → ~1.05 → 1`)
+  - `VXM.impulse(t, t0, {dur, decay, freq, amp})` → decaying vibration/recoil
+  - `VXM.secondary(obj, t, {bob, sway, tilt, speed, seed})` → subtle living drift on held heroes
+- **Camera:**
+  - `VXM.orbit(center, r, t, t0, t1, {a0, a1, elev0, elev1, fov, look, ease})` → eased orbital pose (supports `[r0,r1]` and `[fov0,fov1]`)
+  - `VXM.shake(camState, t, [t0, {t, k}], {amp})` → subtle impact micro-shake on beat timestamps
+  - `VXM.focusDist(camPose, objOrXYZ)` → exact distance for `VXS.dof({ focus: t => ... })` (rack focus!)
+- **Real PBR texture trio (`vx.py texture $P <polyhaven-id>`):**
+  - `VXM.pbr('<id>', {repeat:[x,y], metalness, normalScale, mat:{...}})` → `MeshPhysicalMaterial` with `map` (sRGB) + `normalMap` + `roughnessMap` (linear)
+- **Real GLB loader + deterministic `AnimationMixer`:**
+  - `const hero = VXM.glb('name', { size: 2.2, y: 0, bottom: true, envMapIntensity: 1.2 }); scene.add(hero.group);`
+  - Inside `VX.on(10, t => ...)`: `hero.play(t, { clip, start: 0, speed: 1, loop: true })` (calls `mixer.setTime(...)` deterministically; safe no-op if the GLB has 0 clips)
+
+### `VXF` (`lib/vx_fx.js`) — GLSL shaders & 2.5D fallback (anti-toy)
+- `VXF.bloomColor(hex, intensity)` → HDR color (`> 1.05`) that catches `VXS.studio` bloom cleanly
+- `VXF.hologram(color, {rim, power, scanSpeed, scanFreq, opacity, boost})` → `{mat, update(t)}` sleek Fresnel + scanline material (use on silhouettes/cutaways — NEVER toon stick-figures)
+- `VXF.xray(color, opts)` → `{mat, update(t)}` soft X-ray shell revealing internal hero parts
+- `VXF.beam({topR, botR, height, color, opacity})` → `{mesh, mat, update(t), setOpacity(v)}` soft volumetric light cone (no hard edges)
+- `VXF.scanPlane({w, h, color, opacity})` → `{mesh, mat, update(t)}` glowing cross-section / laser scan slice
+- `VXF.energyFlow(pts, {r, color, base, speed, freq, sharp, opacity})` → `{mesh, mat, curve, update(t)}` travelling pulses along any 3D curve (data, nerves, electricity, cables)
+- `VXF.dust(X, {count, box, center, color, size, opacity, seed})` → `{points, mat, update(t)}` drifting atmosphere with built-in near-plane fade (no white-flash glitches)
+- `VXF.photoPlate(imgName, {w, h, radius, frame, dim, vignette})` → `{group, mat, plane, update(t, sweepT0)}` 2.5D editorial photo plate with thin metallic bezel & travelling sheen sweep
+
+### Asset CLI commands (exposed in `bin/vx.py` v1.7)
+- `vx.py model $P "<query>"` / `polyhaven:<id>` / `khronos:<Name>` / `nasa:<url>` (needs `SKETCHFAB_TOKEN` / `POLYPIZZA_KEY` / `SI_API_KEY` for extra catalogs)
+- `vx.py texture $P <polyhaven-id|query> [--res 1k]` → packs `diff/nor/rough` for `VXM.pbr()`
+- `vx.py geo $P [--scale 110m]` → Natural Earth coastlines (`GEO_LAND`)
+- Manual local `.glb` import: `python vendor/world-video/bin/assets.py import $P <file.glb> --license CC0 --author "..." --source "..." --name <slug>`
+

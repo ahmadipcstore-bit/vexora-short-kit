@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.7.0 (2026-12-25): cinematic motion/FX + anti-toy rules + GPU perf + Windows gltf-transform fix
+- **Anti-Toy & Cinematic Quality Rules (`SKILL.md`, `docs/03-world-and-story-api.md`):**
+  - Replaced toon `lib/procedural/` default fallback with strict asset hierarchy (real GLB/`VXS.*` → 2.5D real photo plate → shader/macro/silhouette → engineered procedural only).
+  - Banned `figure.js`, `animals.js`, toon outlines, and raw sphere+cylinder humans/hands/organs/animals for hero shots.
+  - Added weighted motion grammar (anticipation, overshoot, secondary motion, varied shot sizes, rack focus) and lifted obsolete SwiftShader CPU caps for GPU nodes.
+- **New Engine Modules (`lib/vx_motion.js`, `lib/vx_fx.js`, loaded by `templates/project/index.html`):**
+  - `VXM`: easing library, `beatP`, `springAt`, `impulse`, `secondary`, `orbit`, `shake`, `focusDist`, `pbr` (diffuse/normal/roughness trios), and `glb` (auto-scale/ground + deterministic `THREE.AnimationMixer`).
+  - `VXF`: GLSL `hologram`, `xray`, volumetric `beam`, `scanPlane`, `energyFlow`, near-plane-safe `dust`, `photoPlate` (2.5D editorial plate), `bloomColor`.
+- **CLI & Windows Fixes (`bin/vx.py`, `vendor/world-video/bin/assets.py`):**
+  - Exposed `vx.py texture` and `vx.py geo` commands.
+  - Added `VX_FAST_SS=1` (direct JPEG capture + `ffmpeg lanczos` downscale), optional `VX_NVENC=1` (default `libx264`), and `--flag=value` support in `opt()`.
+  - Fixed Windows `FileNotFoundError` in `assets.py` (`npm.cmd` / `gltf-transform.cmd` wrapped with `cmd /c`).
+
 ## v1.6.1 (2026-12-25)
 - **Image mode fix (`bin/vx.py`)**: all 7 `Image.open()` call sites that read pixels now normalize the decoded image mode explicitly (`.convert('RGB')` for JPEG output, `.convert('L')` for luminance analysis), so RGBA/palette source images no longer break JPEG encoding or stats. Added `VERSION` (`1.6.1`) and `.gitignore`.
 

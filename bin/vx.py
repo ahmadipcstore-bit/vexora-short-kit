@@ -1061,6 +1061,8 @@ if __name__ == '__main__':
     elif c == 'photo': cmd_photo(d, pos[0], o)
     elif c == 'img': cmd_img(d, pos[0], o)
     elif c == 'hdri': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'hdri', d, *a[2:]]).returncode)
+    elif c == 'texture': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'texture', d, *a[2:]]).returncode)
+    elif c == 'geo': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'geo', d, *a[2:]]).returncode)
     elif c == 'model': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'get', d, *a[2:]]).returncode)
     elif c == 'tts': cmd_tts(d, opt('--model'), opt('--voice'))
     elif c == 'align': sys.exit(0 if cmd_align(d, float(opt('--budget', 95))) else 1)
