@@ -46,9 +46,10 @@ voice at `COVER + META.lead`. Place the camera with `VX3._cam(t)` (the cover wra
 ## Stage 6 — Voice
 ```
 $X tts $P            # ONE call for the whole narration (cached by hash). Chain on 429/404/400: 3.8-flash → 2.5-flash-preview
-$X align $P          # resumable whisper (24-s windows, cache) → timing.js; trims a spoken style prompt; tightens pauses; tempo
+$X align $P          # resumable whisper (24-s windows, cache) → timing.js; trims a spoken style prompt / leading junk; tightens pauses; tempo
 ```
-GATE: `ALIGN OK` (ratio ≥ .6) and no “style prompt” left (align prints WARN + trims it; check the first words if in doubt).
+GATE: `ALIGN OK` (ratio ≥ .6) and no “style prompt” / leading junk left (align prints WARN + trims it; check the first words if in doubt).
+`META.style` is empty by default (v1.8.2) — do not add an English style directive (Gemini TTS may read it aloud).
 
 ## Stage 7 — QA before render (docs/07)
 ```

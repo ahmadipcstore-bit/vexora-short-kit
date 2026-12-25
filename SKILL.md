@@ -286,7 +286,7 @@ right column x > 636, y > 640: like/comment/share buttons → no labels, chips o
 11.2 Endpoint `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`, header `x-goog-api-key` (Hark binds the key; outside: `GEMINI_API_KEY`).
 11.3 **ONE call for the whole narration** (`$X tts $P`), cached by md5(model|voice|text). Budget 1–2 calls per video (free quota ≈ 10 req/day/model).
 11.4 Model chain on 429/404/400: `gemini-3.8-flash-tts` → `gemini-2.5-flash-preview-tts` (`--model gemini-3.1-flash-tts-preview` available). 401/403 → stop and tell the user (key problem).
-11.5 Style: `META.style` = ONE short energetic directive line ending with ":" then the text. **Known trap (verified):** the directive is often read aloud. `align` MUST detect and trim it; the first spoken words MUST be the hook (verify).
+11.5 Style: keep `META.style` EMPTY — the default since v1.8.2; send the pure Persian narration text only. **Known trap (verified):** Gemini TTS often reads a style directive aloud in English/gibberish before the narration; Fenrir already delivers energetically on pure Persian text. `align` still trims leading junk (late first word > 0.25 s), but the first spoken words MUST be the hook (verify).
 11.6 Pace: raw ≈ 2.3–2.4 words/s → `META.tempo` 1.15–1.2 (atempo, pitch kept) + pause tightening (`maxPause` 0.38 s) → ≈ 2.9 words/s. Tempo NEVER > 1.2.
 11.7 Voice cloning is NOT used (needs paid tier). Fallback voice if Fenrir is unavailable: Puck (Upbeat) — and say so in the report.
 

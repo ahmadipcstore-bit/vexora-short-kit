@@ -9,8 +9,9 @@ window.META = {
   handle: '@vexora_ir_', tagline: 'فراتر از دنیای امروز',
   cta: [['like', 'لایک'], ['comment', 'کامنت'], ['follow', 'فالو']],   // chip word must appear in the CTA sentence (popped on that word)
   voice: 'Fenrir', ttsModel: 'gemini-3.8-flash-tts',
-  // ONE short directive line ending with ':' (Gemini TTS pattern «Say cheerfully: …»). Long paragraphs get READ ALOUD (happened 2026-12-23).
-  style: 'Say in an energetic, excited, fast-paced and punchy voice, like a young Instagram science presenter full of wonder:',
+  // KEEP EMPTY (v1.8.2): Gemini TTS often READS a style directive aloud in English/gibberish before the Persian text;
+  // Fenrir already delivers energetically on pure Persian text. Set one short «Say … :» line only if truly needed (align trims it).
+  style: '',
   tempo: 1.18, maxPause: 0.38,   // voice tightening (atempo keeps pitch; long pauses shortened)
   cover: 0.5,                      // v1.3 COVER: frames 0–14 are the cover; story + voice start at 0.5 s
   lead: 0.03,                      // voice delay AFTER the cover. timing.js was aligned in v1.2 (no .cover field): the engine shifts it

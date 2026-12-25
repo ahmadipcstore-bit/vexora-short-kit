@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.8.2 (2026-12-25): fix leading English/gibberish TTS — default `style: ''` + tighter leading-junk trim
+- **Root cause (`templates/project/meta.js`, `examples/phone_camera/meta.js`):** `META.style` now defaults to `''` (was the English “Say in an energetic … voice:” directive). Gemini TTS often read that directive aloud before the Persian narration — sometimes as a few garbled words. Fenrir already delivers energetically on pure Persian text, so no directive is needed.
+- **Safety net (`bin/vx.py` `cmd_align`):** leading-junk trim now fires at `first > 0.25 s` (was `0.8 s`). When Whisper (`language='fa'`) transliterates spoken English into Persian letters (`lat < 3`), it searches the tight window `[first − 0.35 s, first + 0.15 s]` for the first strong onset and cuts `0.08 s` before it (the old 0.9 s pre-roll could start inside the junk and leave a few English words; short junk was never trimmed at all). `lat >= 3` handling unchanged; if the window opens mid-speech (alignment landed late) it backs up to the onset after the last ≥ 0.4 s pause so the first sentence is never cut.
+- Docs: `SKILL.md §11.5`, `docs/06-voice-audio.md`, `docs/00-pipeline.md` now say keep `META.style` empty.
+- Verified: `python3 -m py_compile bin/vx.py`; trim logic replayed on the cached `audio/whisper.json` + raw `narration.wav` of 4 existing projects (cuts unchanged: 8.00 / 6.86 / 7.34 / 7.64 s) and on synthetic envelopes (transliterated junk, short 0.4–0.6 s junk, no-junk, leading silence). `MANIFEST.txt` regenerated.
+
 ## v1.8.1 (2026-12-25): directing & 3D upgrades — close-when-named + camera log, Model Sheet / turnaround / crop test, `VXS.explode` / `VXS.ghost`, motion budget
 - **Close-when-named + Camera Log (`SKILL.md §6b.3/§6b.5`, `templates/brief.md §2`, `docs/03`):**
   - Whenever the narration names a part/component, within 0.5 s (`S(i)+0.5`) frame that part to fill 30–60 % of frame height (`VXS.frame` / `VXM.orbit` + `VXS.dof`) and show a `VXL.add` anchor on it.

@@ -411,7 +411,10 @@ def cmd_align(d, budget=95):
                 if arr[i] is None: arr[i] = 0.0
         for i in range(1, len(arr)): arr[i] = max(arr[i], arr[i - 1])
     # spoken style prompt / junk before the first sentence -> trim it off (Gemini TTS sometimes reads the directive aloud):
-    #  (1) a leading run of ≥ 3 Latin-script words in the transcript, (2) leading matches of sentence 0 followed by a > 1.2 s jump
+    #  (1) a leading run of ≥ 3 Latin-script words in the transcript, (2) leading matches of sentence 0 followed by a > 1.2 s jump,
+    #  (3) any other leading junk: with language='fa' Whisper often TRANSLITERATES spoken English into Persian letters
+    #      (e.g. «سیی، این اینورجیدیک…», so lat < 3) and short junk (< 0.8 s) slips past (1)/(2) — both are caught below by
+    #      the late first matched Persian word (`first > .25 s`)
     allw = [x for k in range(len(C['win'])) for x in C['done'][str(k)]]; lat = 0; fa_start = 1e9
     for w, ws, we in allw:
         if re.search(r'[A-Za-z]', w) and not re.search(r'[\u0600-\u06FF]', w): lat += 1; lat_end = we
@@ -424,14 +427,32 @@ def cmd_align(d, budget=95):
     first = ts[0]
     if lat >= 3: first = min(max(first, lat_end + .05), fa_start)   # never cut into the first Persian word
     trim = 0.0
-    if first > .8:   # cut just before the first STRONG onset (skips a breath) inside the junk→speech gap
+    if first > .25:   # cut just before the first STRONG onset near the first matched Persian word (skips a breath / leading junk)
         xa = np.frombuffer(raw, np.int16).astype(np.float32) / 32768; fr16 = 320
         en = np.array([np.sqrt(np.mean(xa[i:i + fr16] ** 2) + 1e-12) for i in range(0, len(xa), fr16)]); pk = np.percentile(en, 95)
-        k0 = int(max(0, first - .9) / .02); k1 = min(len(en) - 1, int((first + .3) / .02))
-        strong = [k for k in range(k0, k1) if en[k] > .25 * pk]
-        trim = max(0.0, (strong[0] * .02 if strong else first) - .08)
+        loud = en > .25 * pk
+        if lat >= 3:   # Latin run found: wider window from the first Persian word after it
+            k0 = int(max(0, first - .9) / .02); k1 = min(len(en) - 1, int((first + .3) / .02))
+        else:          # transliterated / short junk: tight window right around the first matched Persian word onset
+            k0 = max(0, int((first - 0.35) / 0.02)); k1 = min(len(en) - 1, int((first + 0.15) / 0.02))
+        on = [k for k in range(max(1, k0), k1) if loud[k] and not loud[max(0, k - 7):k].any()]   # onsets after a ≥ .14 s quiet
+        pick = [k for k in on if k * .02 <= first + .05]
+        onset = pick[-1] if pick else (on[0] if on else next((k for k in range(k0, k1) if loud[k]), None))
+        if onset is not None and onset <= k0 + 2 and k0 > 0 and loud[k0 - 1]:
+            # the window opens mid-speech (char alignment landed late): back up to the onset after the last real pause (≥ .4 s)
+            # so the cut never lands inside the first sentence
+            j = k0
+            while j > 0:
+                if loud[j - 1]: j -= 1; continue
+                p = j
+                while p > 0 and not loud[p - 1]: p -= 1
+                if (j - p) * .02 >= .4: onset = j; break
+                j = p
+        elif onset is None:
+            onset = next((k for k in range(k1, min(len(en) - 1, k1 + 15)) if loud[k]), None)
+        trim = max(0.0, (onset * .02 if onset is not None else first) - .08)
     if trim:
-        print(f'WARN {trim:.2f}s of speech before the first sentence (style prompt read aloud) -> trimmed')
+        print(f'WARN {trim:.2f}s of speech before the first sentence (style prompt / leading junk read aloud) -> trimmed')
         for arr in (ts, te):
             for i in range(len(arr)): arr[i] = max(arr[i], first)
     # tighten: pauses longer than META.maxPause (default .38 s) are shortened; then META.tempo (atempo, pitch kept)

@@ -6,11 +6,12 @@
 - **ONE call for the whole narration** (`vx.py tts`), cached by md5(model|voice|text) → a re-run never spends quota.
 - Chain on HTTP 429/404/400: `gemini-3.8-flash-tts` → `gemini-2.5-flash-preview-tts`. `--model gemini-3.1-flash-tts-preview` exists too.
   Free quota ≈10 requests/day/model → budget 1–2 calls per video. 401/403 = key problem (stop, tell the user).
-- Style: `META.style` = ONE short directive line ending with “:” then the text on the next line.
+- Style: **`META.style = ''` (empty — default since v1.8.2)**: send only the Persian narration text, no directive line.
   **Verified trap (2026-12-23, gemini-3.8-flash-tts + Fenrir):** both a long paragraph (take 1, ≈14 s read aloud) and a short
-  “Say in an energetic … voice:” line (take 2, ≈7 s read aloud) were SPOKEN before the narration. The delivery itself was energetic.
-  `align` therefore always looks for leading Latin-script speech / a late first sentence and trims it at the first strong onset.
-  Untested alternatives: no directive at all; `systemInstruction`. Do not burn quota experimenting on a deadline.
+  “Say in an energetic … voice:” line (take 2, ≈7 s read aloud) were SPOKEN in English before the narration. Fenrir already delivers
+  energetically on pure Persian text, so a directive is not worth the risk. If you ever set one (a short line ending with “:”),
+  `align` trims the spoken junk: Whisper (`language='fa'`) often transliterates the English prompt into Persian letters, so the trim
+  keys on a late first matched Persian word (`first > 0.25 s`) and cuts at the first strong onset in the pause just before it.
 - Measured pace: Fenrir ≈2.3–2.4 words/s on this model. `META.tempo` (ffmpeg atempo, pitch kept) 1.18 + `maxPause` .38 s tightening
   → ≈2.9 words/s, still clear. Keep tempo ≤ 1.2.
 
