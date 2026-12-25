@@ -9,7 +9,9 @@ Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
   photo <proj> polyhaven:<hdri-id> [--crop x0,y0,x1,y1] [--name n] [--w 1024]   CC0 photo (tonemapped HDRI crop) → assets/img + WV_IMG
   img <proj> <file> --name n --license L --author A --source URL                any local image → WV_IMG (licence recorded)
   hdri <proj> <polyhaven-id>     CC0 HDRI for lighting (→ vendor assets.py hdri)
-  model <proj> "<query>" | polyhaven:<id> [--name n]   CC0 model (→ vendor assets.py get)
+  model <proj> "<query>" | polyhaven:<id> [--name n]   CC0 model (→ vendor assets.py get) — now slimmed: ≤1024 textures → WebP → quantize → gltfpack -cc (meshopt)
+  ui <proj> aug echarts tabler rtl hljs | all   opt-in UI/panel libs (v1.8): copies ONLY the chosen files into lib/vendor/ui/ + inserts their
+                                 <link>/<script> tags into index.html (aug=augmented-ui, echarts, tabler, rtl=Tabler RTL, hljs=highlight.js)
   tts <proj> [--model M] [--voice V]   ONE Gemini call for the whole narration (+ style prompt); fallback chain on quota; cached
   align <proj>                   whisper word timestamps → timing.js (VX_TIMING: per-sentence start/end + per-word times)
   check <proj>                   page loads, no JS errors / CUE MISSING, COVER GATE (cover present, title fits, 1st word 0.5–0.61 s),
@@ -104,10 +106,64 @@ def save_down(png_b64, fn):
     im = Image.open(io.BytesIO(base64.b64decode(png_b64))).convert('RGB')
     if im.size != (W, H): im = im.resize((W, H), Image.LANCZOS)
     im.save(fn, 'JPEG', quality=95, subsampling=0)
+def _lib_ignore(src, names):
+    """sync_lib copies everything under lib/ except lib/vendor/ui (opt-in: `vx.py ui <proj> …` copies only what the project uses)"""
+    return ['ui'] if os.path.abspath(src) == os.path.abspath(f'{KIT}/lib/vendor') else []
 def sync_lib(d):
-    shutil.copytree(f'{KIT}/lib', f'{d}/lib', dirs_exist_ok=True)
+    shutil.copytree(f'{KIT}/lib', f'{d}/lib', dirs_exist_ok=True, ignore=_lib_ignore)
     os.makedirs(f'{d}/lib/brand', exist_ok=True)
     for f in ['vexora_mark_240.png', 'vexora_full_640.png']: shutil.copy(f'{KIT}/assets/brand/{f}', f'{d}/lib/brand/{f}')
+
+# ---------------------------------------------------------------- opt-in UI / panel libraries (v1.8)
+UI_LIBS = {
+    'aug': ['lib/vendor/ui/augmented-ui.min.css'],                                  # propjockey/augmented-ui 2.0.0 (BSD-2-Clause): cyber/sci-fi clipped HUD frames
+    'echarts': ['lib/vendor/ui/echarts.min.js'],                                   # apache/echarts 6.1.0 (Apache-2.0): animated data charts / gauges / radar / heatmaps
+    'tabler': ['lib/vendor/ui/tabler.min.css'],                                    # tabler/tabler 1.8.6 (MIT): dark dashboard cards, tables, badges (LTR)
+    'rtl': ['lib/vendor/ui/tabler.rtl.min.css'],                                   # Tabler RTL variant (use INSTEAD of tabler.min.css for Persian screens)
+    'hljs': ['lib/vendor/ui/highlight.min.js', 'lib/vendor/ui/github-dark.min.css'],   # highlightjs/highlight.js 11.13.0 (BSD-3-Clause): code/terminal highlighting
+}
+def cmd_ui(d, names):
+    """copy ONLY the chosen UI libs into <proj>/lib/vendor/ui and insert their tags into index.html (idempotent)"""
+    pick = []
+    for n in (names or []):
+        n = str(n).strip().lower()
+        if n == 'all': pick += ['aug', 'echarts', 'rtl', 'hljs']
+        elif n == 'tabler-rtl': pick.append('rtl')
+        elif n in UI_LIBS: pick.append(n)
+        else: raise SystemExit(f'ui: unknown lib {n!r} (choose from: aug, echarts, tabler, rtl, hljs, all)')
+    pick = list(dict.fromkeys(pick))
+    if 'rtl' in pick and 'tabler' in pick:
+        print('  (rtl chosen — tabler.min.css skipped: tabler.rtl.min.css is the full RTL build)'); pick.remove('tabler')
+    if not pick: raise SystemExit('ui: name at least one lib: aug, echarts, tabler, rtl, hljs, all')
+    os.makedirs(f'{d}/lib/vendor/ui', exist_ok=True)
+    files = []
+    for n in pick: files += UI_LIBS[n]
+    for rel in files: shutil.copy(f'{KIT}/{rel}', f'{d}/{rel}')
+    for rel in ['lib/vx_panels.css', 'lib/vx_ui.js']:
+        if os.path.exists(f'{KIT}/{rel}'): shutil.copy(f'{KIT}/{rel}', f'{d}/{rel}')
+    links, scripts = [], []
+    if 'aug' in pick: links.append('lib/vendor/ui/augmented-ui.min.css')     # augmented-ui must load BEFORE stylesheets that use it
+    if 'tabler' in pick: links.append('lib/vendor/ui/tabler.min.css')
+    if 'rtl' in pick: links.append('lib/vendor/ui/tabler.rtl.min.css')
+    if 'hljs' in pick: links.append('lib/vendor/ui/github-dark.min.css')
+    links.append('lib/vx_panels.css')
+    if 'echarts' in pick: scripts.append('lib/vendor/ui/echarts.min.js')
+    if 'hljs' in pick: scripts.append('lib/vendor/ui/highlight.min.js')
+    scripts.append('lib/vx_ui.js')
+    idx = f'{d}/index.html'
+    html = open(idx, encoding='utf-8').read() if os.path.exists(idx) else ''
+    tags = [f'<link rel="stylesheet" href="{p}">' for p in links if f'href="{p}"' not in html]
+    tags += [f'<script src="{p}"></script>' for p in scripts if f'src="{p}"' not in html]
+    if tags:
+        block = '\n' + '\n'.join(tags) + '\n'
+        if '<!-- VX-UI-TAGS -->' in html: html = html.replace('<!-- VX-UI-TAGS -->', '<!-- VX-UI-TAGS -->' + block, 1)
+        elif '</head>' in html: html = html.replace('</head>', block + '</head>', 1)
+        else: html = block + html
+        open(idx, 'w', encoding='utf-8').write(html)
+    print(f'UI OK ({len(pick)} libs: {", ".join(pick)}) → {len(files) + 2} files in {d}/lib/vendor/ui + lib/; {len(tags)} tag(s) added to index.html')
+    print('  CSS:', ', '.join(links)); print('  JS :', ', '.join(scripts))
+    print('  next: build panels with VXU.aug/chart/grow/code/card/table/screen (SKILL §6c, docs/03)')
+    return True
 def cmd_new(d, o):
     if os.path.exists(f'{d}/index.html'): raise SystemExit('project exists: ' + d)
     shutil.copytree(f'{KIT}/templates/project', d, dirs_exist_ok=True); sync_lib(d)
@@ -933,7 +989,16 @@ def credits(d):
         for n, a in items.items(): lines.append(f"- {kind[:-1] if kind.endswith('s') else kind} **{n}**: \"{a.get('title')}\" by {a.get('author')} — {a.get('license')} — {a.get('page', '')}")
     tu = json.load(open(f'{d}/audio/tts_used.json', encoding='utf-8')) if os.path.exists(f'{d}/audio/tts_used.json') else {}
     if tu: lines.append(f"- voice: Google Gemini TTS, model `{tu['model']}`, prebuilt voice `{tu['voice']}` (synthetic narration)")
-    lines += ['- font: Vazirmatn (SIL Open Font License 1.1) — https://github.com/rastikerdar/vazirmatn', '- 3D engine: three.js r170 (MIT)',
+    libs = ['- 3D engine: three.js r170 (MIT)']
+    if os.path.exists(f'{d}/lib/vendor/n8ao/N8AO.js'): libs.append('- ambient occlusion: N8AO 2.1.2 (CC0-1.0, N8python/n8ao)')
+    uif = f'{d}/lib/vendor/ui'
+    if os.path.isdir(uif):
+        have = set(os.listdir(uif))
+        for label, fn in [('augmented-ui 2.0.0 (BSD-2-Clause)', 'augmented-ui.min.css'), ('Apache ECharts 6.1.0 (Apache-2.0)', 'echarts.min.js'),
+                          ('Tabler 1.8.6 (MIT)', 'tabler.min.css'), ('Tabler 1.8.6 RTL (MIT)', 'tabler.rtl.min.css'),
+                          ('highlight.js 11.13.0 (BSD-3-Clause)', 'highlight.min.js')]:
+            if fn in have: libs.append('- UI library: ' + label)
+    lines += ['- font: Vazirmatn (SIL Open Font License 1.1) — https://github.com/rastikerdar/vazirmatn'] + libs + [
               '- SFX: synthesized in code (vexora-short bin/vx.py / world-video bank) — no third-party rights', '- logo: VEXORA (owner\'s own brand asset)', '',
               '## Fact sources', '']
     for f in sorted(glob.glob(f'{d}/src/*.json')):
@@ -1064,6 +1129,7 @@ if __name__ == '__main__':
     elif c == 'texture': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'texture', d, *a[2:]]).returncode)
     elif c == 'geo': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'geo', d, *a[2:]]).returncode)
     elif c == 'model': sys.exit(subprocess.run([sys.executable, f'{VEND}/world-video/bin/assets.py', 'get', d, *a[2:]]).returncode)
+    elif c == 'ui': cmd_ui(d, pos)
     elif c == 'tts': cmd_tts(d, opt('--model'), opt('--voice'))
     elif c == 'align': sys.exit(0 if cmd_align(d, float(opt('--budget', 95))) else 1)
     elif c == 'look': sys.exit(0 if cmd_look(d) else 2)

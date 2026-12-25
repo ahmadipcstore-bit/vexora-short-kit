@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.8.0 (2026-12-25): N8AO ambient occlusion, slim GLB pipeline (gltfpack/meshopt/WebP), opt-in UI & panel libraries, CSS zoom fix
+- **N8AO (`lib/vendor/n8ao/N8AO.js` + `postprocessing-stub.js`, CC0, N8python/n8ao 2.1.2):**
+  - `VX3.boot()` loads `N8AOPass` via the import map (`"n8ao"`, `"postprocessing"`, `"three/examples/jsm/"`). `VX3.world({ao: true|{…}})` replaces the RenderPass with `N8AOPass` (`gammaCorrection:false` — `OutputPass` keeps ACES + sRGB), returns `X.ao`, and adds `X.setAO({…}|false|true)` for live per-station tuning. Presets live in `VX3.AO` (quality `Medium`, aoRadius 1.1, distanceFalloff 1, intensity 2.4, halfRes off, screenSpaceRadius off, color, …).
+  - Deterministic (no temporal accumulation); works fully offline.
+- **Slim GLB pipeline (`vendor/world-video/bin/assets.py` + vendored `gltfpack` 1.3 WASM in `vendor/world-video/.node/node_modules/gltfpack/`):**
+  - `normalize()` = `gltf-transform copy` → `resize` (≤ `--max-tex`, default 1024) → `webp` q82 → `dedup`/`prune`/`center` → `gltfpack -kn -cc` (meshopt + KHR_mesh_quantization). Measured: DamagedHelmet 3.77 MB → 0.53 MB (−86 %), Fox with 3 animations 163 KB → 68 KB (−58 %).
+  - Graceful fallbacks: no gltfpack → `gltf-transform meshopt` (default) or `quantize` (`--plain`); no gltf-transform/node → raw copy + WARN. New flags `--plain`, `--no-webp`, `--no-slim`; `manifest.json` records `source_bytes`, `slim`, `meshopt`, `webp`; `GOT` prints the saving and warns above 8 MB; `doctor` reports gltfpack.
+  - `gt_bin()`/`gltfpack_bin()` return argv prefixes and fall back to `node <cli.js>` when the `.bin` wrapper has no exec bit (git checkout on Linux/macOS); Windows `.cmd` wrappers still run via `cmd /c`. `bbox_of()` now walks the real node transforms (handles quantized accessors) and reports the animation count.
+  - Page side: `VX3.boot()` calls `loader.setMeshoptDecoder(MeshoptDecoder)` (`lib/vendor/three/addons/libs/meshopt_decoder.module.js`) — EXT_meshopt_compression + KHR_mesh_quantization + EXT_texture_webp GLBs load in `VXM.glb()` with no extra code.
+- **Opt-in UI / panel libraries (`lib/vendor/ui/` + `lib/vx_ui.js` + `lib/vx_panels.css`, `vx.py ui`):**
+  - Bundled offline, NOT copied by `vx.py new` (`sync_lib` skips `lib/vendor/ui`): augmented-ui 2.0.0 (CSS), ECharts 6.1.0, Tabler 1.8.6 (LTR + RTL CSS), highlight.js 11.13.0 + github-dark theme.
+  - `vx.py ui <proj> aug echarts tabler rtl hljs | all` copies only the chosen files (+ `vx_panels.css`, `vx_ui.js`) and inserts their `<link>`/`<script>` tags into `index.html` after `<!-- VX-UI-TAGS -->` (idempotent; `rtl` supersedes `tabler`).
+  - `VXU`: `aug`, `chart` (ECharts with `animation:false`, `render(t)`, `hook(prio)`), `grow` (0→final series grow; default labels keep the FINAL value — no count-up), `code` (highlight.js code/terminal block + line numbers + `reveal(t,t0,dur)`), `caret`, `card`/`stat`, `table`, `badge`, `screen`, `fade`.
+  - Docs: new `SKILL.md §6c` (what each lib does, when to use / not, determinism rules, gates), expanded `docs/03-world-and-story-api.md`, `docs/04-materials-and-assets.md`, `docs/00-pipeline.md`.
+- **Windows Chromium black-bar fix:** `templates/project/index.html` and `examples/phone_camera/index.html` now set `st.style.zoom = VX_SCALE` instead of `transform: scale(VX_SCALE)` (the bottom half of the stage no longer renders black at `scale > 1`).
+- Verified in headless Chromium (SwiftShader WebGL2): template world with AO + fox (meshopt + WebP) + all 4 UI libs renders with 0 JS errors; AO on/off pixel diff confirmed.
+
 ## v1.7.0 (2026-12-25): cinematic motion/FX + anti-toy rules + GPU perf + Windows gltf-transform fix
 - **Anti-Toy & Cinematic Quality Rules (`SKILL.md`, `docs/03-world-and-story-api.md`):**
   - Replaced toon `lib/procedural/` default fallback with strict asset hierarchy (real GLB/`VXS.*` → 2.5D real photo plate → shader/macro/silhouette → engineered procedural only).

@@ -1,7 +1,8 @@
-# Install — vexora-short v1.6.1
+# Install — vexora-short v1.8.0
 
 ## Needs
 - Python 3.10+ (3.11–3.13 recommended), Node 18+, ffmpeg and ffprobe on PATH.
+- `gltf-transform` and `gltfpack` (meshoptimizer) are vendored under `vendor/world-video/.node/node_modules/` — no npm install needed; `vx.py doctor` reports both.
 - A Gemini API key in the env var `GEMINI_API_KEY` (TTS uses the Fenrir voice). Never put the key in a file inside the kit.
 
 ## Linux / macOS

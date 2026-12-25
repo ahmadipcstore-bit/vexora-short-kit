@@ -36,6 +36,13 @@ roughness noise (`tex.noise`), instanced small parts (pads, capacitors), contact
 | models | `vx.py model $P "<query>"` / `polyhaven:<id>` | Poly Haven (CC0); also NASA, Khronos samples (see vendor world-video docs/10) |
 | textures | vendor `assets.py texture` | Poly Haven CC0 |
 | music | `vx.py music $P oga:<slug>` | OpenGameArt — accepted ONLY if the licence field on the page says CC0 |
+| diegetic UI libs (opt-in) | `vx.py ui $P aug echarts rtl hljs` | augmented-ui (BSD-2), ECharts (Apache-2.0), Tabler (MIT), highlight.js (BSD-3) — see `SKILL.md §6c` |
+
+**GLB slimming (v1.8):** every model `vx.py model` / `assets.py import` installs goes through resize (`--max-tex`, default 1024) → WebP q82 textures →
+`dedup`/`prune`/`center` → `gltfpack -cc` (meshopt + KHR_mesh_quantization) — e.g. 3.77 MB → 0.53 MB. The page-side `GLTFLoader` loads `MeshoptDecoder`
+in `VX3.boot()`, so slimmed models load with no extra code. If `gltfpack` is absent the pipeline falls back to `gltf-transform meshopt` / `quantize`;
+if `gltf-transform`/node is absent the raw GLB is copied with a warning. Flags: `--max-tex 512` (tiny props), `--plain` (no meshopt), `--no-webp`, `--no-slim`.
+After slimming, re-check hero textures in `look` (WebP q82 is visually lossless at phone size; use `--no-webp` if a diffuse map shows blocking).
 
 Phones, lens stacks, sensors and boards have no good CC0 models on Poly Haven → the example builds them procedurally with the
 reference study above. Every downloaded/derived asset lands in `assets/vx_credits.json` / `assets/manifest.json` → `CREDITS.md` (`deliver`).

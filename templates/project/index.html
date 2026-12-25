@@ -10,7 +10,9 @@ html,body{margin:0;background:#000;overflow:hidden}
 #stage{position:relative;overflow:hidden;font-family:Vaz;direction:ltr;transform-origin:0 0}
 #ui{position:fixed;left:8px;bottom:8px;z-index:99;font:14px sans-serif;color:#fff}
 </style>
-<script type="importmap">{"imports":{"three":"./lib/vendor/three/three.module.min.js","three/addons/":"./lib/vendor/three/addons/"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/vendor/three/three.module.min.js","three/addons/":"./lib/vendor/three/addons/","three/examples/jsm/":"./lib/vendor/three/addons/","postprocessing":"./lib/vendor/n8ao/postprocessing-stub.js","n8ao":"./lib/vendor/n8ao/N8AO.js"}}</script>
+<!-- VX-UI (opt-in UI/panel libs, v1.8): `python3 bin/vx.py ui <proj> aug echarts tabler rtl hljs` copies ONLY the libs you use and inserts their <link>/<script> tags right below. See SKILL §6c / docs/03 -->
+<!-- VX-UI-TAGS -->
 </head><body>
 <div id="stage"></div>
 <div id="ui"><button id="pl">▶︎/❚❚</button> <input id="sk" type="range" min="0" max="1000" value="0" style="width:360px"> <span id="tm"></span></div>
@@ -33,7 +35,7 @@ html,body{margin:0;background:#000;overflow:hidden}
 <script src="story.js"></script>
 <script>
 VX.layout();
-if(VX_SCALE!==1){const st=document.getElementById('stage');st.style.transform=`scale(${VX_SCALE})`;}
+if(VX_SCALE!==1){const st=document.getElementById('stage');st.style.zoom=VX_SCALE;}
 const loadJS=src=>new Promise(r=>{const s=document.createElement('script');s.src=src;s.onload=()=>r(true);s.onerror=()=>{console.warn('asset missing',src);r(false)};document.head.appendChild(s)});
 const ASSETS=Promise.all([...(window.WV_ASSET_FILES||[]),...(window.VX_ASSET_FILES||[])].map(loadJS));
 const FONTS=Promise.all(['400','500','700','800','900'].map(w=>document.fonts.load(w+' 40px Vaz'))).then(()=>document.fonts.ready);

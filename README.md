@@ -1,4 +1,4 @@
-# vexora-short (v1.6.1, 2026-12-25)
+# vexora-short (v1.8.0, 2026-12-25)
 
 Short cinematic 3D Instagram videos for **VEXORA** (@vexora_ir_). Read `SKILL.md` first (hard rules + doc map).
 
@@ -24,13 +24,20 @@ Layout
 SKILL.md  README.md
 bin/      vx.py (CLI), brand.py (logo → transparent emblem + full logo)
 lib/      vx_engine.js (timeline, beats, layers) · vx_three.js (renderer, PBR presets, background, cameras)
-          vx_labels.js (diegetic keywords) · vx_hud.js (logo, subtitles, progress, end sequence) · cine_kit.js · procedural/ · fonts/ · vendor/three (r170 + addons)
+          vx_labels.js (diegetic keywords) · vx_hud.js (logo, subtitles, progress, end sequence) · cine_kit.js · vx_motion.js · vx_fx.js · vx_devices.js · procedural/ · fonts/
+          vx_ui.js + vx_panels.css (diegetic UI helpers) · vendor/three (r170 + addons + MeshoptDecoder) · vendor/n8ao (N8AO 2.1.2) · vendor/ui (opt-in: augmented-ui, ECharts, Tabler, highlight.js)
 templates/project/  index.html meta.js narration.js story.js   templates/brief.md facts.md
 assets/   brand/ (logo source + processed) · sfx/ (synthesised)
 docs/     00–07
 vendor/   lesson-video/bin/lv.py · world-video/bin/{ingest.py, assets.py}  (copied; the kit needs no sibling toolkit)
 examples/phone_camera/   v1.3 reference project (story.js, brief.md, narration.js, timing.js, prep_textures.py — predates v1.4/v1.5 vx_studio/vx_devices/Scenario; no final mp4 shipped)
 ```
+
+## v1.8.0 (2026-12-25)
+- **N8AO ambient occlusion** (`lib/vendor/n8ao`, `lib/vx_three.js`): opt-in `VX3.world({ao:true|{…}})` replaces RenderPass with `N8AOPass`; live `X.setAO({…}|false|true)`; defaults `VX3.AO`.
+- **Slim GLB pipeline** (`vendor/world-video/bin/assets.py`): `vx.py model` / `assets.py import` now resize ≤1024 → WebP q82 → dedup/prune/center → `gltfpack -cc` (meshopt + quantize), with graceful fallback to `gltf-transform meshopt/quantize`; `MeshoptDecoder` loaded by `VX3.boot()`; vendored `gltfpack` 1.3 WASM. 3.77 MB → 0.53 MB.
+- **Opt-in UI / panel libraries** (bundled offline in `lib/vendor/ui/`, copied per project by `vx.py ui`): augmented-ui 2.0, ECharts 6.1, Tabler 1.8.6 (LTR/RTL), highlight.js 11.13 + deterministic `VXU` helpers (`lib/vx_ui.js`, `lib/vx_panels.css`). See `SKILL.md §6c`, `docs/03`.
+- **Windows Chromium zoom fix**: `st.style.zoom = VX_SCALE` instead of `transform: scale()` in `templates/project/index.html` + `examples/phone_camera/index.html` (removes the bottom-half black bar at `scale > 1`).
 
 ## v1.6.1 (2026-12-25)
 - `bin/vx.py`: image mode fix — all 7 pixel-reading `Image.open()` sites now `.convert('RGB')` / `.convert('L')` right after open. `VERSION` file added at the root.

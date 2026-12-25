@@ -34,7 +34,9 @@ $X model $P "<object>"  |  polyhaven:<id>   # CC0 model when one fits the hero o
 $X photo $P polyhaven:<hdri-id> --crop x0,y0,x1,y1 --name photo     # CC0 real photo (tonemapped HDRI crop)
 $X img   $P <file> --name n --license CC0 --author … --source …    # any other image with a verified licence
 $X music $P oga:<opengameart-slug>   |   $X music $P gen            # CC0 music (licence checked on the page) | procedural
+$X ui    $P aug echarts rtl hljs     # OPTIONAL (v1.8): diegetic UI libs — copies ONLY what you name + inserts tags (SKILL §6c)
 ```
+Models from `$X model` are slimmed automatically (≤1024 WebP → quantize → gltfpack -cc; 3.77 MB → 0.53 MB).
 
 ## Stage 5 — story.js (docs/03) — the main work
 Build the world once, one camera track per station, `beat()` for every sentence start + word sub-beats, `VXL.add` labels, `SFX` cue sheet,

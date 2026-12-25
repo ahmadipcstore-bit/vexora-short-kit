@@ -12,8 +12,11 @@ Usage:  A=/workspace/tools/world-video/bin/assets.py
   python3 $A get <proj> "<query>" [--name n] [--source ...] [--pick 0] [--res 1k] [--max-tex 1024] [--compress]
   python3 $A get <proj> polyhaven:<id> | khronos:<Name> | nasa:<page-url> | smithsonian:<glb-url> | url:<glb-url> --license CC0 --author A
                                                  download -> verify license -> GLB (+embedded textures, resized) -> centred
-                                                 -> project/assets/models/<name>.glb + <name>.glb.js (base64, loads on file://)
+                                                 -> SLIM (v1.8): textures <= --max-tex, WebP q82, quantize, gltfpack -cc (meshopt)
+                                                    -> project/assets/models/<name>.glb + <name>.glb.js (base64, loads on file://)
                                                  -> assets/manifest.json + CREDITS.md (attribution)
+                                                 slimming flags: --max-tex 512 (tiny models), --plain (quantize only, no meshopt),
+                                                    --no-webp (keep PNG/JPEG), --no-slim (raw: old behaviour)
   python3 $A import <proj> <file.glb|.gltf|.zip> --license CC0 --author "Kenney" --source <url> [--name n]
                                                  manual packs (Kenney, Quaternius: their sites block scripted downloads)
   python3 $A hdri <proj> <polyhaven-hdri-id|query> [--res 1k]      -> assets/hdri/<id>.hdr + .hdr.js
@@ -190,19 +193,25 @@ def verify_license(c, allow_sa=False):
 
 # ------------------------------------------------------------------ gltf-transform
 def _win_cmd(exe, *args):
+    """build argv; on Windows .cmd/.bat wrappers must run through `cmd /c`"""
+    if isinstance(exe, (list, tuple)):
+        exe, args = exe[0], tuple(exe[1:]) + args
     if os.name == 'nt' and exe.lower().endswith(('.cmd', '.bat')):
         return ['cmd', '/c', exe, *args]
     return [exe, *args]
 
+def _node_cli(cli):
+    node = shutil.which('node')
+    return [node, cli] if (node and os.path.exists(cli)) else None
+
 def gt_bin():
-    cands = [
-        f'{WV}/.node/node_modules/.bin/gltf-transform.cmd',
-        f'{WV}/.node/node_modules/.bin/gltf-transform',
-        shutil.which('gltf-transform') or '',
-    ]
+    """command prefix (list[str]) that runs gltf-transform, or None — vendored .bin wrapper, PATH binary, else `node cli.js`"""
+    cands = []
+    if os.name == 'nt': cands.append(f'{WV}/.node/node_modules/.bin/gltf-transform.cmd')
+    cands += [f'{WV}/.node/node_modules/.bin/gltf-transform', shutil.which('gltf-transform') or '']
     for p in cands:
-        if p and os.path.exists(p): return p
-    return None
+        if p and os.path.exists(p) and (os.name == 'nt' or os.access(p, os.X_OK)): return [p]
+    return _node_cli(f'{WV}/.node/node_modules/@gltf-transform/cli/bin/cli.js')   # no exec bit (git checkout on Linux/macOS)
 
 def gt_install():
     if gt_bin(): return gt_bin()
@@ -218,6 +227,43 @@ def gt(*args):
     if r.returncode: raise RuntimeError('gltf-transform ' + ' '.join(args[:2]) + ': ' + (r.stderr or r.stdout)[-400:])
     return r.stdout
 
+# ---- gltfpack (zeux/meshoptimizer): meshopt + quantization + node/animation compaction, ~2-6x smaller GLBs ----------
+def gltfpack_bin():
+    """command prefix (list[str]) that runs gltfpack, or None. Order: $GLTFPACK binary -> PATH `gltfpack` native binary ->
+    vendored npm WASM build in {WV}/.node/node_modules/gltfpack (.bin wrapper, or cli.js run with node when no exec bit)."""
+    env = os.environ.get('GLTFPACK')
+    if env and os.path.exists(env): return [env]
+    w = shutil.which('gltfpack')
+    if w: return [w]
+    binp = f'{WV}/.node/node_modules/.bin'
+    cands = ([f'{binp}/gltfpack.cmd'] if os.name == 'nt' else [f'{binp}/gltfpack'])
+    for p in cands:
+        if os.path.exists(p) and (os.name == 'nt' or os.access(p, os.X_OK)): return [p]
+    return _node_cli(f'{WV}/.node/node_modules/gltfpack/cli.js')
+
+def gltfpack_install():
+    """best effort: npm install gltfpack@1 (WASM build, ~340 KB) into {WV}/.node; returns command prefix or None"""
+    if gltfpack_bin(): return gltfpack_bin()
+    npm = shutil.which('npm')
+    if not npm: return None
+    print('  installing gltfpack (meshoptimizer) into', f'{WV}/.node', flush=True)
+    try:
+        subprocess.run(_win_cmd(npm, 'install', '--prefix', f'{WV}/.node', 'gltfpack@1', '--no-audit', '--no-fund'), capture_output=True, timeout=180)
+    except Exception as e:
+        print('  (gltfpack install skipped:', str(e)[:100], ')')
+    return gltfpack_bin()
+
+def gltfpack_run(*args, timeout=300):
+    pre = gltfpack_bin()
+    if not pre: raise RuntimeError('gltfpack not available')
+    r = subprocess.run(_win_cmd(pre, *args), capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+    if r.returncode: raise RuntimeError('gltfpack ' + ' '.join(args[:4]) + ': ' + (r.stderr or r.stdout)[-400:])
+    return r.stdout
+
+def _slim_opts(o):
+    """CLI flags -> (compress(meshopt), slim, webp). Default: full slimming with meshopt."""
+    return (not o.get('plain'), not o.get('no-slim'), not o.get('no-webp'))
+
 def gt_inspect(glb):
     try:
         out = gt('inspect', glb, '--format', 'csv')
@@ -227,40 +273,112 @@ def gt_inspect(glb):
     m = re.findall(r'(\d[\d,]*)\s*(?:tris|triangles)', out)
     return info
 
-def normalize(src, dst, max_tex=1024, compress=False):
-    """any glTF/GLB (draco ok) -> self-contained GLB: textures resized (<= max_tex, keep format), deduped, pruned, centred above y=0"""
+def normalize(src, dst, max_tex=1024, compress=True, slim=True, webp=True):
+    """any glTF/GLB (draco / meshopt ok) -> slim, self-contained GLB, centred above y=0 (v1.8):
+         1. gltf-transform: copy (decode Draco/meshopt, pack external textures) -> resize <= max_tex -> dedup -> prune -> center
+         2. WebP q82 textures (EXT_texture_webp; three r170 GLTFLoader reads it) — usually the biggest win (4K PNG -> ~100 KB)
+         3. gltfpack (meshoptimizer): quantize + weld + merge + resample + -cc meshopt when compress=True, plain quantize when False.
+            -cc output needs MeshoptDecoder in the page: lib/vx_three.js sets `loader.setMeshoptDecoder(MeshoptDecoder)` since v1.8.
+            No gltfpack -> gltf-transform meshopt (compress=True) or quantize (False). No gltf-transform -> raw copy (warning).
+       slim=False -> raw copy (only .gltf still packed with gltf-transform copy). Returns path written."""
     tmp = dst + '.tmp.glb'
-    if gt_bin():
-        gt('copy', src, tmp)                                     # decodes Draco/meshopt, packs external textures
+    if os.path.exists(tmp): os.remove(tmp)
+    if not gt_bin():
+        if src.endswith('.gltf'): raise RuntimeError('gltf-transform missing: cannot pack a .gltf; install Node + npm')
+        shutil.copy(src, dst); print('  WARN gltf-transform missing: GLB copied as-is (Draco/meshopt files will NOT load)'); return dst
+    gt('copy', src, tmp)                                       # decodes Draco/meshopt, packs external textures
+    if slim:
         try: gt('resize', tmp, tmp, '--width', str(max_tex), '--height', str(max_tex))
         except Exception as e: print('  (texture resize skipped:', str(e)[:80], ')')
-        gt('dedup', tmp, tmp); gt('prune', tmp, tmp)
-        try: gt('center', tmp, tmp, '--pivot', 'below')
-        except Exception as e: print('  (center skipped:', str(e)[:80], ')')
-        if compress:   # meshopt needs MeshoptDecoder in the page: lib/wv_three.js does NOT load it by default
-            gt('meshopt', tmp, tmp)
-        os.replace(tmp, dst)
+        if webp:
+            wtmp = tmp + '.webp.glb'
+            try:
+                if os.path.exists(wtmp): os.remove(wtmp)
+                gt('webp', tmp, wtmp, '--quality', '82')
+                if os.path.exists(wtmp) and 0 < os.path.getsize(wtmp) < os.path.getsize(tmp): os.replace(wtmp, tmp)
+                elif os.path.exists(wtmp): os.remove(wtmp)
+            except Exception as e:
+                if os.path.exists(wtmp): os.remove(wtmp)
+                print('  (webp textures skipped:', str(e)[:80], ')')
+    gt('dedup', tmp, tmp); gt('prune', tmp, tmp)
+    try: gt('center', tmp, tmp, '--pivot', 'below')
+    except Exception as e: print('  (center skipped:', str(e)[:80], ')')
+    if slim:
+        gp = gltfpack_bin(); packed = False
+        if gp:
+            out = dst + '.tmp.pack.glb'
+            try:
+                if os.path.exists(out): os.remove(out)
+                gltfpack_run('-i', tmp, '-o', out, '-kn', *(['-cc'] if compress else []))
+                if os.path.exists(out) and 0 < os.path.getsize(out) < os.path.getsize(tmp):
+                    print(f'  gltfpack {"-cc (meshopt)" if compress else "quantize"}: {os.path.getsize(tmp)/1e6:.2f} MB -> {os.path.getsize(out)/1e6:.2f} MB')
+                    os.replace(out, tmp); packed = True
+                elif os.path.exists(out): os.remove(out)
+            except Exception as e:
+                if os.path.exists(out): os.remove(out)
+                print('  (gltfpack skipped:', str(e)[:100], ')')
+        if not packed:
+            try: gt('meshopt' if compress else 'quantize', tmp, tmp)
+            except Exception as e: print('  (' + ('meshopt' if compress else 'quantize') + ' skipped:', str(e)[:80], ')')
+    os.replace(tmp, dst); return dst
+
+def _m4_mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+def _m4_trs(n):
+    if 'matrix' in n:
+        m = n['matrix']; return [[m[c * 4 + r] for c in range(4)] for r in range(4)]        # column-major -> row-major
+    t = n.get('translation', [0, 0, 0]); s = n.get('scale', [1, 1, 1]); q = n.get('rotation')
+    if q:
+        x, y, z, w = q
+        r = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+             [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+             [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
     else:
-        if src.endswith('.gltf'): raise RuntimeError('gltf-transform missing: cannot pack a .gltf; install Node + npm')
-        shutil.copy(src, dst); print('  WARN gltf-transform missing: GLB copied as-is (Draco-compressed files will NOT load)')
+        r = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    return [[r[0][0] * s[0], r[0][1] * s[1], r[0][2] * s[2], t[0]],
+            [r[1][0] * s[0], r[1][1] * s[1], r[1][2] * s[2], t[1]],
+            [r[2][0] * s[0], r[2][1] * s[1], r[2][2] * s[2], t[2]],
+            [0, 0, 0, 1]]
+
+def _acc_unit(a):
+    """normalized integer accessor -> -1..1 / 0..1 factor (KHR_mesh_quantization keeps raw ints + node scale, so usually 1)"""
+    if not a.get('normalized'): return 1.0
+    return {5120: 1 / 127.0, 5121: 1 / 255.0, 5122: 1 / 32767.0, 5123: 1 / 65535.0}.get(a.get('componentType'), 1.0)
 
 def bbox_of(glb):
-    """bounding box from the GLB's POSITION accessors (min/max) * node scales (approx, ignores rotation)"""
+    """world-space bounding box from the GLB's POSITION accessors (min/max) through the real node transforms
+    (translation/rotation/scale/matrix, handles KHR_mesh_quantization output from gltfpack + EXT_meshopt_compression)."""
     b = open(glb, 'rb').read()
     if b[:4] != b'glTF': return None
     ln = int.from_bytes(b[12:16], 'little'); js = json.loads(b[20:20 + ln])
-    mn = [1e9] * 3; mx = [-1e9] * 3
-    for m in js.get('meshes', []):
-        for p in m.get('primitives', []):
-            a = js['accessors'][p['attributes']['POSITION']]
-            if 'min' in a:
-                mn = [min(x, y) for x, y in zip(mn, a['min'])]; mx = [max(x, y) for x, y in zip(mx, a['max'])]
-    sc = [1, 1, 1]
-    for n in js.get('nodes', []):
-        if 'scale' in n and 'mesh' in n: sc = n['scale']; break
-    if mn[0] > mx[0]: return None
-    return {'min': [round(v * s, 4) for v, s in zip(mn, sc)], 'max': [round(v * s, 4) for v, s in zip(mx, sc)],
-            'meshes': len(js.get('meshes', [])), 'materials': len(js.get('materials', [])), 'textures': len(js.get('images', []))}
+    nodes = js.get('nodes', []); meshes = js.get('meshes', [])
+    mn = [1e18] * 3; mx = [-1e18] * 3; seen = [0]
+    I = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    def visit(ni, parent, depth=0):
+        if depth > 64 or ni >= len(nodes): return
+        n = nodes[ni]; M = _m4_mul(parent, _m4_trs(n))
+        if 'mesh' in n and n['mesh'] < len(meshes):
+            for p in meshes[n['mesh']].get('primitives', []):
+                if 'POSITION' not in p.get('attributes', {}): continue
+                a = js['accessors'][p['attributes']['POSITION']]
+                if 'min' not in a or 'max' not in a: continue
+                k = _acc_unit(a); lo = [v * k for v in a['min']]; hi = [v * k for v in a['max']]
+                for c in range(8):
+                    x = [hi[0] if c & 1 else lo[0], hi[1] if c & 2 else lo[1], hi[2] if c & 4 else lo[2], 1.0]
+                    w = [sum(M[r][j] * x[j] for j in range(4)) for r in range(3)]
+                    for i in range(3): mn[i] = min(mn[i], w[i]); mx[i] = max(mx[i], w[i])
+                seen[0] += 1
+        for ch in n.get('children', []): visit(ch, M, depth + 1)
+    roots = []
+    if js.get('scenes'):
+        for sc in js['scenes']: roots += sc.get('nodes', [])
+    if not roots: roots = list(range(len(nodes)))
+    for r in roots: visit(r, I)
+    if not seen[0]: return None
+    return {'min': [round(v, 4) for v in mn], 'max': [round(v, 4) for v in mx],
+            'meshes': len(meshes), 'materials': len(js.get('materials', [])), 'textures': len(js.get('images', [])),
+            'animations': len(js.get('animations', []))}
 
 # ------------------------------------------------------------------ download per source -> local glb/gltf path
 def dl_polyhaven_model(c, res='1k'):
@@ -334,18 +452,23 @@ def write_js(path, var, name, b):
 
 def safe_name(s): return re.sub(r'[^a-z0-9_]+', '_', s.lower()).strip('_')[:40] or 'model'
 
-def install_model(proj, c, src, name, max_tex, compress):
+def install_model(proj, c, src, name, max_tex, compress=True, slim=True, webp=True):
     os.makedirs(f'{proj}/assets/models', exist_ok=True)
     dst = f'{proj}/assets/models/{name}.glb'
-    normalize(src, dst, max_tex, compress)
+    src_bytes = os.path.getsize(src) if os.path.exists(src) else 0
+    normalize(src, dst, max_tex, compress, slim, webp)
     bb = bbox_of(dst)
     write_js(dst, 'WV_GLB', name, open(dst, 'rb').read())
     m = manifest(proj)
     m['models'][name] = {k: c.get(k) for k in ['source', 'id', 'title', 'license', 'author', 'page']}
-    m['models'][name].update({'file': f'assets/models/{name}.glb', 'js': f'assets/models/{name}.glb.js', 'bytes': os.path.getsize(dst),
+    ob = os.path.getsize(dst)
+    m['models'][name].update({'file': f'assets/models/{name}.glb', 'js': f'assets/models/{name}.glb.js', 'bytes': ob,
+                              'source_bytes': src_bytes, 'slim': bool(slim), 'meshopt': bool(slim and compress), 'webp': bool(slim and webp),
                               'bbox': bb, 'fetched': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'compressed': bool(compress)})
     save_manifest(proj, m)
-    print(f"GOT {name}: {c['source']}:{c['id']} '{c.get('title')}' {c['license']} by {c.get('author')} -> {dst} ({os.path.getsize(dst)/1e6:.2f} MB) bbox {bb and bb['min']}..{bb and bb['max']}")
+    saving = f' (from {src_bytes/1e6:.2f} MB, -{100 - 100*ob/max(1,src_bytes):.0f}%)' if src_bytes and slim else ''
+    print(f"GOT {name}: {c['source']}:{c['id']} '{c.get('title')}' {c['license']} by {c.get('author')} -> {dst} ({ob/1e6:.2f} MB{saving}) bbox {bb and bb['min']}..{bb and bb['max']}")
+    if ob > 8e6: print(f"  WARN {name}.glb is {ob/1e6:.1f} MB -> {ob*4/3/1e6:.1f} MB as .glb.js (base64). Re-run with --max-tex 512 or pick a lighter model.")
     return dst
 
 # ------------------------------------------------------------------ commands
@@ -364,7 +487,8 @@ def cmd_doctor():
         except urllib.error.HTTPError as e: print(f'HTTP {e.code} {n}' + ('  (needs POLYPIZZA_KEY)' if n == 'polypizza' else '')); any_on = True
         except Exception as e: print(f'DOWN  {n} {str(e)[:60]}')
     for k in ['SKETCHFAB_TOKEN', 'POLYPIZZA_KEY', 'SI_API_KEY']: print(f"env   {k}: {'set' if os.environ.get(k) else 'not set'}")
-    b = gt_install(); print('gltf-transform:', b or 'MISSING (GLBs copied as-is; Draco files will not load)')
+    b = gt_install(); print('gltf-transform:', ' '.join(b) if b else 'MISSING (GLBs copied as-is; Draco files will not load)')
+    gp = gltfpack_install(); print('gltfpack (meshoptimizer):', ' '.join(gp) if gp else 'MISSING (fallback: gltf-transform quantize/meshopt)')
     print('ONLINE' if any_on else 'OFFLINE -> use procedural fallback (lib/procedural)')
     return 0 if any_on else 3
 
@@ -373,7 +497,7 @@ def parse_opts(a):
     while i < len(a):
         if a[i].startswith('--'):
             k = a[i][2:]
-            if k in ('compress', 'allow-sa', 'dry'): o[k] = True; i += 1
+            if k in ('compress', 'allow-sa', 'dry', 'no-slim', 'no-webp', 'plain'): o[k] = True; i += 1
             else: o[k] = a[i + 1]; i += 2
         else: rest.append(a[i]); i += 1
     return rest, o
@@ -420,7 +544,7 @@ def cmd_get(proj, q, o):
         if o.get('dry'): print('  would get', c); return 0
         try:
             src = download(c, res)
-            return 0 if install_model(proj, c, src, name or safe_name(c.get('title') or str(c['id'])), mt, o.get('compress')) else 1
+            return 0 if install_model(proj, c, src, name or safe_name(c.get('title') or str(c['id'])), mt, *_slim_opts(o)) else 1
         except Exception as e:
             print('  failed', c['source'], c['id'], '-', str(e)[:200])
     print('NOTHING USABLE for', repr(q), '-> procedural fallback'); return 2
@@ -430,7 +554,7 @@ def cmd_import(proj, f, o):
     if lic not in ALLOW and not (o.get('allow-sa') and 'SA' in lic): print('LICENSE REJECTED', lic, REJECT_HINT); return 4
     src = unzip_model(f) if f.lower().endswith('.zip') else f
     c = {'source': 'import', 'id': os.path.basename(f), 'title': o.get('title', os.path.basename(src)), 'license': lic, 'author': o.get('author', '?'), 'page': o.get('source', '')}
-    gt_install(); install_model(proj, c, src, o.get('name') or safe_name(os.path.splitext(os.path.basename(src))[0]), int(o.get('max-tex', 1024)), o.get('compress')); return 0
+    gt_install(); install_model(proj, c, src, o.get('name') or safe_name(os.path.splitext(os.path.basename(src))[0]), int(o.get('max-tex', 1024)), *_slim_opts(o)); return 0
 
 def ph_pick(q, t):
     L = ph_list(t)

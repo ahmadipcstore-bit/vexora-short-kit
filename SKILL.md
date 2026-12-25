@@ -1,6 +1,6 @@
 ---
 name: vexora-short
-description: (v1.6, 2026-12-25) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
+description: (v1.8, 2026-12-25) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
 ---
 
 # VEXORA SHORT-VIDEO STUDIO — STRICT SPEC
@@ -143,7 +143,7 @@ A hook that claims anything is a fact: it needs an F-row (§3). NEVER promise wh
 6.4 **Real colours and materials** for every object — PBR `MeshPhysicalMaterial` (metalness, roughness, clearcoat, transmission, iridescence). Use the presets `VX3.mat.*` (docs/04): aluminium, titanium, steel, gold, copper, frostedGlass, blackGlass, glass, lensGlass, siliconDie, ceramic, pcb, epoxy, polyimide, mlcc, dye, emissive.
 6.5 **Mandatory reference study** in `brief.md §1` BEFORE modelling: for each hero object its real colours (hex), materials + PBR values, proportions, telltale details, source. No study → no modelling.
 6.6 Assets & Surface Realism (v1.7): prefer real **CC0/CC-BY** GLB models, PBR texture sets (`diffuse` + `normal` + `roughness`), and HDRIs (Poly Haven, NASA, Khronos Sample Assets, Sketchfab/Poly Pizza when keys are set). Licence MUST be verified and recorded (CREDITS). **NEVER** ship large surfaces with a flat single-color `MeshStandardMaterial`: every hero surface needs real PBR maps (or high-res canvas albedo + roughness/bump noise), bevels/chamfers, seams/lips, markings, instanced micro-detail, and contact shadows. **NEVER** approximate organics (humans, hands, animals, organs) with spheres + cylinders.
-6.7 Lighting: HDRI studio environment + warm key + two coloured rim lights, ACES tone mapping, sRGB, PCF soft shadows, contact shadows. Per-station `environmentIntensity` 0.3–0.85 so glass/metal never wash out to white.
+6.7 Lighting: HDRI studio environment + warm key + two coloured rim lights, ACES tone mapping, sRGB, PCF soft shadows, contact shadows. Per-station `environmentIntensity` 0.3–0.85 so glass/metal never wash out to white. For contact/crevice realism switch on N8AO ambient occlusion: `VX3.world({..., ao: true})` (v1.8; live control `X.setAO({aoRadius,intensity,quality,halfRes})` — docs/03).
 6.8 Bloom ONLY on emissive > 1 (threshold 1.0). Strong bloom + bright environment = milky haze → NOT allowed. Every close-up MUST have readable contrast (no milky/white veil).
 6.9 Portrait is narrow: visible width ≈ 0.36 × camera distance at fov 36. Hero objects MUST fit with margin; pull the camera back.
 6.10 One station visible at a time (`group.visible`) for render speed; station jumps hidden behind `VX.flash` at a dive.
@@ -164,6 +164,40 @@ Output stays **720×1280**. Quality comes from light, models, framing and restra
 **6b.7 Numbers:** a number on screen is ALWAYS its final sourced value. NEVER count-up or scramble digits (intermediate values are invented facts, §3.1); animate opacity or position instead.
 **6b.8 LOOK GATE before full render (v1.6):** `$X look $P`, then open `qa/look_sheet.jpg` as a separate strict critic and record ≥ 3 concrete defects across material truth, lighting/form, single clear subject, framing/clipping, and product-film feel in `brief.md` (with how each was fixed), then re-run. The number check alone is not a pass.
 **6b.9 Render:** frames are supersampled (`META.ss`, default 1.5) and downscaled to 720×1280. Expect about 1.5–2× the render time of §15b L8; tell the user. `META.ss: 1` only for drafts.
+
+## 6c. Diegetic UI, panels & data screens — opt-in libraries (v1.8; MUST-read before adding any UI)
+
+Four ready-made libraries are bundled **offline** in `lib/vendor/ui/` and are **opt-in per project** (so zips stay slim):
+`$X ui $P aug echarts rtl hljs` copies ONLY what you name into `$P/lib/vendor/ui/`, copies `lib/vx_panels.css` + `lib/vx_ui.js` and inserts
+their `<link>/<script>` tags in `index.html` (idempotent; `all` = aug + echarts + rtl + hljs; `tabler` = LTR Tabler, `rtl` = Tabler RTL — pick one).
+`vx.py new` never copies `lib/vendor/ui/`, so a project that does not call `$X ui` stays small. NEVER hand-link a library the video does not use.
+
+**Rule (does NOT override §6.2):** UI is DIEGETIC — a screen the presented device would really show, or a floating telemetry/HUD callout anchored to
+the 3D world. It NEVER replaces the 3D hero and NEVER becomes a full-frame card/bullet slide. Keep UI inside the content box (x 34–686, y 250–880),
+≤ ~1/3 of the frame per shot, clear of the brand (y 165–250), the subtitles (y > ~1000) and the right button column. Every number on a panel MUST be
+sourced (§3) and is ALWAYS its final value (§6b.7 — no count-up).
+
+| lib | files | exact capabilities | use it for | do NOT use it for |
+|---|---|---|---|---|
+| **augmented-ui** 2.0 (BSD-2-Clause) | `augmented-ui.min.css` (167 KB, pure CSS) | per-corner shapes (`tl-clip`, `br-clip`, `tl-round`, `br-scoop`, `tl-step` …) + `both` (border + inlay) via `data-augmented-ui="tl-clip br-clip both"`; CSS vars `--aug-tl/-br` (cut size), `--aug-border-all`, `--aug-border-bg` (gradient border), `--aug-inlay-all/-bg` | Cyber / sci-fi HUD callouts, telemetry chips, AI or spec cards floating beside a hero object | Phone/laptop screen content (use Tabler), charts (ECharts), stacks of cards that read as a slide |
+| **ECharts** 6.1 (Apache-2.0) | `echarts.min.js` (1.1 MB → `window.echarts`) | bar / line / area / pie / scatter / radar / gauge / heatmap / candlestick / graph / tree / treemap / sunburst / sankey / funnel / boxplot / parallel; canvas or SVG renderer; rich labels & legends; `setOption` | benchmark & stat comparison bars, spec radar, speed/gauge dials, heatmaps, trend lines — on a HUD callout or inside a device screen | invented or unsourced data; count-up numbers; more than one chart per shot |
+| **Tabler** 1.8.6 (MIT) | `tabler.min.css` (775 KB, LTR) or `tabler.rtl.min.css` (775 KB, RTL) | full dark dashboard CSS (cards, tables, badges, buttons, forms, layout utilities) + VEXORA presets in `lib/vx_panels.css` | realistic app / admin / analytics screens inside a phone or laptop mockup (`VXS.phone` screen or a `.vx-screen` frame), Persian RTL dashboards | floating sci-fi HUD frames (augmented-ui), bullet-list slides |
+| **highlight.js** 11.13 (BSD-3-Clause) | `highlight.min.js` (138 KB, ~190 languages) + `github-dark.min.css` (1.3 KB) | `hljs.highlight(text, {language})` → HTML spans (auto-detect with `highlightAuto`), dark theme | code, AI/API, config and terminal/server scenes on screen or inside a device mockup (`VXU.code`) | listings longer than 8–10 lines; fake product code |
+
+**Determinism (mandatory):** CSS animations/transitions are globally disabled in the template (`animation:none!important`). NEVER add keyframes or
+transition — every state change is a pure function of `t` in `VX.on(10, …)`: 
+- **ECharts:** `const ch = VXU.chart(host, t => VXU.grow(baseOption, p), {width, height}); ch.hook(10);` — `VXU.chart` forces `animation:false`, registers
+  `VX.on(prio)` and calls `setOption` only when `t` changes; `p = VXM.ease.outCubic(cl((t - t0) / 1.2))` grows bars/points 0 → final and `VXU.grow`
+  rewrites default data labels to the FINAL value (no count-up). The host `<div>` needs explicit pixel `width`/`height`.
+- **highlight.js:** `const code = VXU.code(host, text, {lang:'python', title:'sensor.py', term:true}); … VX.on(10, t => code.reveal(t, t0, 1.2));` —
+  terminal bar + line numbers + line-by-line reveal (`code.show(n)` exact, `VXU.caret(node, t)` for a typing block).
+- **DOM panels:** build once with `VXU.card/stat/table/badge/screen` or `VXU.aug(el, 'tl-clip br-clip both', {'border-bg': 'linear-gradient(…)'})`, append to
+  `VX.el.lbl` (labels layer) or a `#stage` child, position inline; reveal with `VXU.fade(el, t, t0, t1, {out: t2})`; widen bars with `el.style.width = (p*100)+'%'`.
+- **Screens:** `.vx-screen` is a dark RTL device frame — `const s = VXU.screen({w: 300, h: 560, kind: 'laptop', status: ['۹:۴۱', 'VEXORA']}); s.userData.body.appendChild(…)`;
+  place it over a dimmed/dark area or a matte device silhouette, never over the brand or subtitles.
+
+Gates are unchanged: `look`, `check`, `preview`, `motion` MUST pass with the panels in place. If a panel hides the hero, trips HAZE (flat dark/bright
+blob), or covers a label, shrink/move it — or let the 3D object carry the moment instead.
 
 ## 7. No dead time (motion law)
 
@@ -263,7 +297,7 @@ right column x > 636, y > 640: like/comment/share buttons → no labels, chips o
 | 1 | project + ingest | `$X new $P --slug s` · `$X ingest $P <in>` · `--as extra` per source | sources saved in `src/` |
 | 2 | scenario + script + facts | `brief.md` Scenario (§4b), `narration.js`, `src/facts.md` · `$X script $P` · `$X verify $P` | **SCRIPT OK + VERIFY OK** |
 | 3 | brief | `brief.md`: §1 reference study, §2 world/stations/camera/transitions, §3 beat sheet (one row per sentence + sub-beats + label + SFX), §4 assets/licences, palette reason | complete |
-| 4 | assets | `$X hdri` · `$X model` · `$X photo` · `$X img` · `$X music` | licences recorded |
+| 4 | assets | `$X hdri` · `$X model` · `$X photo` · `$X img` · `$X music` · `$X ui $P aug echarts rtl hljs` (only if the video has diegetic UI, §6c) | licences recorded; only the UI libs you named are linked |
 | 5 | story | `story.js`: world, camera tracks, `beat()` per sentence, labels, SFX, `VX3._cam` | — |
 | 6 | voice | `$X tts $P` (1 call) · `$X align $P` | **ALIGN OK** (ratio ≥ .6), no spoken prompt left |
 | 7 | QA before render | `$X look` (§6b.8) · `$X check` · `$X beatstills` · `$X preview` · `$X still $P t… --scale 1` | **CHECK OK**, pre-render motion OK, every beat still LOOKED at |
@@ -341,6 +375,7 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 - NEVER a female voice; NEVER music without a verified CC0 licence (or procedural).
 - NEVER text inside Instagram's UI zones; NEVER a hero object overlapping the brand.
 - NEVER two render commands at once.
+- NEVER load a UI vendor lib the video does not use, NEVER turn UI panels into full-frame slides, NEVER count up a chart number (§6c / §6b.7).
 - NEVER claim quality, sync or a gate you did not run and look at.
 - NEVER build files before the owner says start for the current topic.
 
@@ -348,9 +383,9 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 
 ## 18. Engine API quick reference (details docs/03)
 
-`S(i)`/`SE(i)` sentence start/end · `Wd(i,'frag',occ)`/`WdE` word times · `beat(i,label,t)` · `OUTRO0`, `CTA`, `TOTAL` · `VX.on(prio, fn)` (story 10, render 20, labels 30, HUD 40, subs 50, outro 60) · `VX.flash(t,t0,dur,'r,g,b')` · `VX3.world({palette,seed,strength,hdri,envIntensity,exposure,key,rimI,bloom,transmissionScale})` · `X.rig(center,scale,{…})` · `VX3.cam(keys)` · `VX3._cam = t=>…` (REQUIRED) · `VX3.mat.<preset>()` · `VX3.slab/rbox/lens/tube` · `VX3.tex.canvas/noise`, `VX3.img(name)` · `VX3.contactShadow` · `VXC.cover({title,sub,shot:{p,l,fov},push,move,hero,light})` (§10.0, call last; `COVER`=0.5 s, voice at `VOICE_AT`) · `VXL.add({text,at,t0,t1,off,sub,size})` · `SFX.push({t,kind,gain})`. Randomness ONLY via `rng(seed)` / `noise1(x,seed)` — every frame is a pure function of time. **v1.7 additions (details docs/03):** `VXM` (`ease`, `beatP`, `springAt`, `impulse`, `secondary`, `orbit`, `shake`, `focusDist`, `pbr`, `glb` with deterministic `AnimationMixer`) · `VXF` (`hologram`, `xray`, `beam`, `scanPlane`, `energyFlow`, `dust`, `photoPlate`, `bloomColor`) · CLI `vx.py texture` and `vx.py geo`.
+`S(i)`/`SE(i)` sentence start/end · `Wd(i,'frag',occ)`/`WdE` word times · `beat(i,label,t)` · `OUTRO0`, `CTA`, `TOTAL` · `VX.on(prio, fn)` (story 10, render 20, labels 30, HUD 40, subs 50, outro 60) · `VX.flash(t,t0,dur,'r,g,b')` · `VX3.world({palette,seed,strength,hdri,envIntensity,exposure,key,rimI,bloom,transmissionScale,ao})` · `X.rig(center,scale,{…})` · `VX3.cam(keys)` · `VX3._cam = t=>…` (REQUIRED) · `VX3.mat.<preset>()` · `VX3.slab/rbox/lens/tube` · `VX3.tex.canvas/noise`, `VX3.img(name)` · `VX3.contactShadow` · `VXC.cover({title,sub,shot:{p,l,fov},push,move,hero,light})` (§10.0, call last; `COVER`=0.5 s, voice at `VOICE_AT`) · `VXL.add({text,at,t0,t1,off,sub,size})` · `SFX.push({t,kind,gain})`. Randomness ONLY via `rng(seed)` / `noise1(x,seed)` — every frame is a pure function of time. **v1.7 additions (details docs/03):** `VXM` (`ease`, `beatP`, `springAt`, `impulse`, `secondary`, `orbit`, `shake`, `focusDist`, `pbr`, `glb` with deterministic `AnimationMixer`) · `VXF` (`hologram`, `xray`, `beam`, `scanPlane`, `energyFlow`, `dust`, `photoPlate`, `bloomColor`) · CLI `vx.py texture` and `vx.py geo`. **v1.8 additions (details docs/03):** `VX3.world({ao:true|{aoRadius,distanceFalloff,intensity,quality:'Performance|Low|Medium|High|Ultra',halfRes,screenSpaceRadius,color}})` → N8AO ambient occlusion pass (replaces RenderPass), live control `X.setAO({…}|false|true)` / `X.ao.configuration.*`, defaults `VX3.AO` · GLB slimming built into `vx.py model` / `assets.py import` (resize ≤ 1024 → WebP q82 → quantize → `gltfpack -cc` meshopt; `GLTFLoader` gets `MeshoptDecoder`; flags `--max-tex 512`, `--plain`, `--no-webp`, `--no-slim`) · `vx.py ui $P aug echarts tabler rtl hljs` + `VXU` (`aug`, `chart`, `grow`, `code`, `caret`, `card`/`stat`, `table`, `badge`, `screen`, `fade`) + `.vx-*` classes in `lib/vx_panels.css` (§6c).
 
 ## 19. Outside Hark
-Linux/macOS, Python 3.10+, `pip install playwright numpy faster-whisper pillow beautifulsoup4 trafilatura pypdf lxml`, `python3 -m playwright install --with-deps chromium`, ffmpeg, Node 18+, `export GEMINI_API_KEY=…`. GPU: `VX_GPU=1`. Run `$X doctor` first.
+Linux/macOS, Python 3.10+, `pip install playwright numpy faster-whisper pillow beautifulsoup4 trafilatura pypdf lxml`, `python3 -m playwright install --with-deps chromium`, ffmpeg, Node 18+, `export GEMINI_API_KEY=…`. GPU: `VX_GPU=1`. Run `$X doctor` first. Node powers `gltf-transform` and `gltfpack` (both vendored under `vendor/world-video/.node/`; the meshoptimizer WASM `gltfpack` and the three `MeshoptDecoder` are bundled, so GLB slimming + decoding work offline).
 
 Worked example: `examples/phone_camera/` («وقتی با گوشی عکس می‌گیری، داخلش چه اتفاقی می‌افته؟», 74.6 s).
