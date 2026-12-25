@@ -1,4 +1,4 @@
-# vexora-short (v1.8.0, 2026-12-25)
+# vexora-short (v1.8.1, 2026-12-25)
 
 Short cinematic 3D Instagram videos for **VEXORA** (@vexora_ir_). Read `SKILL.md` first (hard rules + doc map).
 
@@ -32,6 +32,10 @@ docs/     00–07
 vendor/   lesson-video/bin/lv.py · world-video/bin/{ingest.py, assets.py}  (copied; the kit needs no sibling toolkit)
 examples/phone_camera/   v1.3 reference project (story.js, brief.md, narration.js, timing.js, prep_textures.py — predates v1.4/v1.5 vx_studio/vx_devices/Scenario; no final mp4 shipped)
 ```
+
+## v1.8.1 (2026-12-25)
+- **Directing & 3D upgrades**: close-when-named + Camera Log (`SKILL.md §6b.3/§6b.5`, `templates/brief.md §2`, `docs/03`), Model Sheet + 4-view turnaround (`qa/turnaround.jpg`) + crop test (`SKILL.md §6.5/§15b L1`, `templates/brief.md §1`, `docs/04`), motion budget (one spring per film) under `SKILL.md §6b.5` / `docs/03`.
+- **Reveal helpers** (`lib/vx_studio.js`, `docs/03`): `VXS.explode(group, p)` (reversible exploded view; `userData.out`/`outDist` or auto outward) and `VXS.ghost(group, keep, v)` (non-kept meshes → translucent ghost shell; `v=0` restores). `VXS.chip` / `VXS.phone` parts are named and carry `userData.out` so they explode out of the box.
 
 ## v1.8.0 (2026-12-25)
 - **N8AO ambient occlusion** (`lib/vendor/n8ao`, `lib/vx_three.js`): opt-in `VX3.world({ao:true|{…}})` replaces RenderPass with `N8AOPass`; live `X.setAO({…}|false|true)`; defaults `VX3.AO`.

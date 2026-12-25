@@ -28,6 +28,29 @@ subtle bloom only on emissive light (rays, data pulses, glows). Every object has
 Add per-object detail before reaching for a new primitive: bevels (`slab`, `rbox`), rings/lips (torus), markings (canvas texture),
 roughness noise (`tex.noise`), instanced small parts (pads, capacitors), contact shadows.
 
+## Model Sheet, turnaround & crop test (v1.8.1)
+Modelling a hero starts from a **Model Sheet** in `brief.md §1` — not from one photo or from memory. Required fields:
+
+| field | what goes in it |
+|---|---|
+| orthographic views / refs | front / side / top drawing, datasheet, or 3 reference links (per hero object) |
+| parts + real dimensions (mm) | every visible part with its real size — the geometry is built to those numbers, not guessed |
+| `parts count` | total number of parts in the build (and how many are in `notShown`) |
+| `notShown` | parts that exist but are not visible — and the reason (inside the housing, behind the die, under the shield) |
+| `photos` | reference photos are for **colour / material / marking only** — never the shape source when an orthographic view exists |
+| no placeholders | every listed part is modelled or in `notShown`: no placeholder boxes/cylinders, no "to be detailed later", no guessed sizes |
+
+**Before a hero passes the LOOK gate:**
+1. **4-view turnaround + close-up → `qa/turnaround.jpg`** — front / side (or 3/4) / back / top + one macro close-up, each view posed with
+   `VXS.frame(obj, {dir, fov, rect})` (never eyeballed camera coordinates). Open the sheet (`read_file`) and fix silhouette, proportions and material gaps.
+   Quick way: a throwaway `VXS.frame` camera in a scratch project (or a `?turnaround` branch in `story.js` mapping time → the 5 views) + `vx.py still` per view, then stitch the stills into `qa/turnaround.jpg` with PIL.
+2. **Crop test:** shrink the hero's best frame to **10 % of the frame (72 × 128 px)** and view it next to the close-up — the hero/part must still be
+   recognizable by silhouette (not a blob); if not, simplify shape contrast or re-frame.
+3. **Parts count & no placeholders:** confirm the built object matches the Model Sheet's part count; every part is real geometry or in `notShown`; no placeholder primitives remain.
+
+Example (phone): frame, back glass, cover glass, display, camera island, 3 lenses, flash, 2 buttons, port, 6 speaker holes — each listed with real mm sizes in the Model Sheet;
+the SoC, battery and flex cables are in `notShown` with reason "inside the housing".
+
 ## CC0 sources that worked (2026-12-23, from the Hark sandbox)
 | need | command | source / licence |
 |---|---|---|

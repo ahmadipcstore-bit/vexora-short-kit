@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.8.1 (2026-12-25): directing & 3D upgrades — close-when-named + camera log, Model Sheet / turnaround / crop test, `VXS.explode` / `VXS.ghost`, motion budget
+- **Close-when-named + Camera Log (`SKILL.md §6b.3/§6b.5`, `templates/brief.md §2`, `docs/03`):**
+  - Whenever the narration names a part/component, within 0.5 s (`S(i)+0.5`) frame that part to fill 30–60 % of frame height (`VXS.frame` / `VXM.orbit` + `VXS.dof`) and show a `VXL.add` anchor on it.
+  - Shot hierarchy `establish (fov 28–35) → approach → macro (fov 18–24) → reveal → pull-back`; no two consecutive stations at the same angle/distance.
+  - Camera Log table in `templates/brief.md §2`: `station | az/el | fov | dist start→end | named part → 30–60%H @ S(i)+0.5 | ease`.
+- **Model Sheet + turnaround + crop test (`SKILL.md §6.5/§15b L1`, `templates/brief.md §1`, `docs/04`):**
+  - `brief.md §1` now requires a Model Sheet per hero: orthographic views/refs, parts with real dimensions (mm), `parts count`, `notShown` with reason, `photos` for colour/material/marking only, **no placeholders**.
+  - QA: 4-view turnaround + close-up rendered via `VXS.frame` into `qa/turnaround.jpg`, plus the crop test (recognizable at 10 % frame — 72×128 px — and in close-up).
+- **`VXS.explode(group, p)` & `VXS.ghost(group, keep, v)` (`lib/vx_studio.js`, `docs/03`, `SKILL.md §6b.3/§6b.5/§18`):**
+  - `VXS.explode(group,p)` — deterministic, reversible exploded view: every direct child moves `p × dist` along `userData.out` (group-local direction, `[0,0,0]` pins) or an auto outward vector from the group centre; `userData.outDist` / `userData.explodeSpread` (default 0.45 × largest box dimension); `p=0` restores exactly.
+  - `VXS.ghost(group,keep,v)` — non-kept meshes switch to a ghost clone of their material (transparent, opacity lerp 1 → `userData.ghostOpacity` default 0.12, depthWrite off, DoubleSide, no shadow); `keep` = predicate / Object3D / name(s) (`'lens*'`) / RegExp; `v=0` restores the original materials and shadow flags exactly.
+  - `VXS.chip` and `VXS.phone` parts now carry `.name` (`substrate`, `pads`, `caps`, `interposer`, `lid`, `mark`; `frame`, `back`, `glass`, `screen`, `island`, `lens0…`) and `userData.out`/`outDist`, so both explode out of the box; the chip `mark` is now a child of the lid (same world position).
+  - **Reveal = explode or ghost + camera move** rule added; docs example snippets in `docs/03`.
+- **Motion budget — one spring per film (`SKILL.md §6b.5`, `docs/03` under `VXM`):**
+  - Enter 0.40 s (12 f) `outQuart`/`outExpo` (60–72 % of travel in the first 4–5 frames + settle tail); exit 0.43 s (13 f) `inExpo`/`inCubic`; opacity only assists (0.12 → 1 in 4–6 f); sibling staggers irregular 1–3 f, word entrances 2–5 f; max 1 visible spring/overshoot (`VXM.springAt`/`outBack`/`outElastic`) in the entire film (payoff only); spend scale once and end smaller than the peak.
+- Verified: `node --check` on all lib JS, `python3 -m py_compile bin/vx.py`, headless Chromium (SwiftShader WebGL2) on `VXS.chip` + `VXS.phone`: explode/ghost pixel diffs confirmed, reversibility (positions / materials restore exactly) confirmed, 0 JS errors. `MANIFEST.txt` regenerated.
+
 ## v1.8.0 (2026-12-25): N8AO ambient occlusion, slim GLB pipeline (gltfpack/meshopt/WebP), opt-in UI & panel libraries, CSS zoom fix
 - **N8AO (`lib/vendor/n8ao/N8AO.js` + `postprocessing-stub.js`, CC0, N8python/n8ao 2.1.2):**
   - `VX3.boot()` loads `N8AOPass` via the import map (`"n8ao"`, `"postprocessing"`, `"three/examples/jsm/"`). `VX3.world({ao: true|{…}})` replaces the RenderPass with `N8AOPass` (`gammaCorrection:false` — `OutputPass` keeps ACES + sRGB), returns `X.ao`, and adds `X.setAO({…}|false|true)` for live per-station tuning. Presets live in `VX3.AO` (quality `Medium`, aoRadius 1.1, distanceFalloff 1, intensity 2.4, halfRes off, screenSpaceRadius off, color, …).

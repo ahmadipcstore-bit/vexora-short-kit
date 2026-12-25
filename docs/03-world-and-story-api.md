@@ -1,9 +1,14 @@
 # 03 · World, stations, beats — the story.js API
 
 ## brief.md (write BEFORE modelling)
-§1 **Reference study (mandatory):** per hero object — real colours (hex), materials and PBR values, proportions, telltale details,
-and the source (Wikipedia line, datasheet, product photo page). Example rows: docs/04 and examples/phone_camera/brief.md.
-§2 World: stations (scales), the camera journey, the motivated transitions (light-dive into a lens, dive into a die, ride a data stream).
+§1 **Reference study + Model Sheet (v1.8.1):** per hero object — real colours (hex), materials and PBR values, proportions, telltale details,
+and the source (Wikipedia line, datasheet, product photo page); **plus the Model Sheet**: orthographic views/refs, parts with real dimensions (mm),
+`parts count`, `notShown` with reason, `photos` for colour/material/marking only, no placeholders; QA = 4-view turnaround + close-up
+(`qa/turnaround.jpg` via `VXS.frame`) and the crop test (recognizable at 10 % frame + close-up). Example rows: docs/04 and examples/phone_camera/brief.md.
+§2 World: stations (scales), the camera journey, the motivated transitions (light-dive into a lens, dive into a die, ride a data stream),
+**close-when-named** (named part fills 30–60 % frame height within 0.5 s of the word, `VXL.add` anchor), the **shot hierarchy**
+(`establish fov 28–35 → approach → macro fov 18–24 → reveal → pull-back`, no two consecutive stations at the same angle/distance) and the
+**Camera Log** table (`station | az/el | fov | dist start→end | named part → 30–60%H @ S(i)+0.5 | ease`).
 §3 Beat sheet: one row per sentence → event at the sentence start, sub-beats on words, the diegetic label, SFX.
 
 ## Engine contract (lib/vx_engine.js, vx_three.js, vx_labels.js, vx_hud.js — loaded by index.html)
@@ -42,9 +47,41 @@ Everything is a pure function of time; `seek(t)` draws a frame. Build randomness
 - Keep the label `off` pointing into empty space (sky, background), not across the hero object; re-aim the camera if `check` clamps it.
 
 ## Studio layer (lib/vx_studio.js, v1.4)
-`VXS.studio` · `VXS.floor` · `VXS.finish` · `VXS.dof` · `VXS.frame` · `VXS.phone/chip/wafer/crystalPuller/lens`. Signatures are in the file header; rules in SKILL §6b.
+`VXS.studio` · `VXS.floor` · `VXS.finish` · `VXS.dof` · `VXS.frame` · `VXS.explode` · `VXS.ghost` · `VXS.phone/chip/wafer/crystalPuller/lens`. Signatures are in the file header; rules in SKILL §6b.
 
 Devices for abstract ideas (lib/vx_devices.js): `VXD.morph` · `VXD.network` · `VXD.stream` · `VXD.compare` · `VXD.road`. Signatures are in the file header; when to use: SKILL §4b.6.
+
+### Reveal helpers — `VXS.explode(group, p)` & `VXS.ghost(group, keep, v)` (v1.8.1)
+Deterministic and reversible: both are pure functions of their progress argument — call them inside `VX.on(10, t => …)`; the same `t` gives the same pose/materials.
+
+**`VXS.explode(group, p)` — exploded view, `p ∈ [0,1]`**
+- Moves every **direct child** of `group` by `p × dist` along `child.userData.out` (`[x,y,z]` direction in group-local space; `[0,0,0]` pins the child)
+  or along an **auto outward vector** from the group centre when `out` is not set (a child already at the centre stays put).
+- `dist` = `child.userData.outDist` (group units) or `group.userData.explodeSpread` (default `0.45 ×` the group's largest box dimension).
+- Reversible: `VXS.explode(group, 0)` restores every child exactly to its original position. Put parts that move together in one child `Group`.
+- `VXS.phone()` and `VXS.chip()` ship with names and `userData.out`/`outDist` on their parts (chip: substrate + pads −z, interposer + lid +z,
+  capacitors fan out radially by auto vector; phone: frame pinned, back + island +z, glass + screen −z), so `VXS.explode(VXS.chip(), p)` works out of the box.
+  Pull the camera back (or lower `explodeSpread`) so the exploded parts stay inside the safe rect.
+- Example: `const chip = VXS.chip(); … VX.on(10, t => VXS.explode(chip, VXM.ease.outQuart(cl((t - t0) / .40))));` — the lid lifts, the caps fan out,
+  the substrate stays as the base. Collapse with `p → 0`, or cut back to the assembled state behind `VX.flash`.
+
+**`VXS.ghost(group, keep, v)` — translucent ghost-shell reveal, `v ∈ [0,1]`**
+- Every mesh under `group` that is **not kept** is switched to a ghost clone of its material (colour/texture kept): `transparent:true`,
+  `opacity = lerp(1 → group.userData.ghostOpacity (default 0.12), v)`, `depthWrite:false`, `side:DoubleSide`, shadow casting off.
+- `keep` — what stays solid: a predicate `(mesh) => true` · an `Object3D` (it and its descendants) · a name / array of names (`'lid'`, `['screen','island']`, `'lens*'`)
+  or `RegExp` matched against `mesh.name`, any ancestor's name inside `group`, or `mesh.userData.part`.
+- Reversible: `VXS.ghost(group, keep, 0)` restores every original material and shadow flag exactly (originals are never mutated). Returns the number of ghosted meshes.
+- Example: `VX.on(10, t => VXS.ghost(chip, 'lid', VXM.ease.outCubic(cl((t - t0) / .40))));` — the lid stays solid while substrate, pads, capacitors and interposer turn to glass.
+- Reveal = explode or ghost + camera move; at `v = 1` frame the kept part with `VXS.frame(part)` + `VXS.dof` so the shell reads as depth, not haze.
+
+## Close-when-named, shot hierarchy & camera log (v1.8.1)
+- **Close-when-named:** whenever the narration names a part or component, within **0.5 s** of that word (`S(i)+0.5`) the camera frames that part so it fills
+  **30–60 % of frame height** (384–768 px at 1280) — `VXS.frame(part, {dir, fov, rect})` or `VXM.orbit(…)` with a `VXS.dof()` rack focus — and a `VXL.add`
+  anchor sits on the part. Use the named child (`chip.userData.lid`, `phone.userData.lens…`), not the whole hero; measure height on screen from a still.
+- **Shot hierarchy:** `establish (fov 28–35) → approach → macro (fov 18–24) → reveal → pull-back`. **No two consecutive stations** share the same
+  angle/distance (azimuth/elevation or distance must change).
+- **Camera Log** in `brief.md §2` — one row per station: `station | az/el | fov | dist start→end | named part → 30–60%H @ S(i)+0.5 | ease`.
+- **Reveal = explode or ghost + camera move:** `VXS.explode` / `VXS.ghost` (above) are reveal tools — always pair them with an orbit/push-in/rack focus.
 
 ## Motion, GLB & Cinematic FX Layer (v1.7 — `lib/vx_motion.js`, `lib/vx_fx.js`)
 
@@ -66,6 +103,23 @@ Loaded automatically by `templates/project/index.html` after `vx_studio.js`. 100
 - **Real GLB loader + deterministic `AnimationMixer`:**
   - `const hero = VXM.glb('name', { size: 2.2, y: 0, bottom: true, envMapIntensity: 1.2 }); scene.add(hero.group);`
   - Inside `VX.on(10, t => ...)`: `hero.play(t, { clip, start: 0, speed: 1, loop: true })` (calls `mixer.setTime(...)` deterministically; safe no-op if the GLB has 0 clips)
+
+#### Motion budget — one spring per film (v1.8.1)
+- **Enter:** `0.40 s (12 f)` with `outQuart`/`outExpo` — 60–72 % of the travel lands in the first 4–5 frames, then the settle tail.
+- **Exit:** `0.43 s (13 f)`, accelerating out with `inExpo`/`inCubic`.
+- **Opacity only assists:** `0.12 → 1` over 4–6 f — never a pure fade-in; something always moves.
+- **Stagger:** sibling staggers irregular `1–3 f`; word entrances `2–5 f` (no uniform staircase).
+- **Max 1 visible spring/overshoot in the entire film** (`VXM.springAt`, `VXM.ease.outBack`, `VXM.ease.outElastic`) — reserve it for the payoff moment; every other move settles without overshoot (`outQuart`/`outExpo`/`weighted`).
+- **Spend scale once:** scale up to the peak once, then end smaller than the peak (no re-inflating on every beat).
+
+```js
+// Enter / exit in practice (pure functions of t):
+const pin = VXM.ease.outExpo(cl((t - t0) / .40));                 // 0.40 s enter, fast ease-out + settle tail
+const pout = VXM.ease.inExpo(cl((t - t1) / .43));                 // 0.43 s exit, accelerating out
+obj.scale.setScalar(1 + .10 * pin - .14 * pout);                  // spend scale once; end smaller than the peak
+VXS.explode(chip, pin);                                            // reveal = explode/ghost + camera move
+VXS.ghost(chip, 'lid', VXM.ease.outCubic(cl((t - t0) / .40)));
+```
 
 ### `VXF` (`lib/vx_fx.js`) — GLSL shaders & 2.5D fallback (anti-toy)
 - `VXF.bloomColor(hex, intensity)` → HDR color (`> 1.05`) that catches `VXS.studio` bloom cleanly

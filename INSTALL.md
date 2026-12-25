@@ -1,4 +1,4 @@
-# Install — vexora-short v1.8.0
+# Install — vexora-short v1.8.1
 
 ## Needs
 - Python 3.10+ (3.11–3.13 recommended), Node 18+, ffmpeg and ffprobe on PATH.

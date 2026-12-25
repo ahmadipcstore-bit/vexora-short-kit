@@ -6,15 +6,37 @@
 - length target: (30 s – 3 min, chosen from the content)
 - accent palette over black:
 
-## 1 · Reference study (MANDATORY before modelling)
+## 1 · Reference study + Model Sheet (MANDATORY before modelling; v1.8.1)
 For every hero object: real colours (hex), materials (metal / glass / plastic / ceramic …, PBR values), proportions, distinctive details — each with a source (photo page, datasheet, Wikipedia line).
 
+### 1a · Reference study
 | object | real colours | materials (PBR) | proportions / details | source |
 |---|---|---|---|---|
+
+### 1b · Model Sheet (per hero object — SKILL §6.5)
+- orthographic views / refs: (front / side / top drawing, datasheet, or 3 reference links)
+- parts count: N
+- notShown: (part — why it is hidden, e.g. inside the housing)
+- photos: (used for colour / material / marking ONLY — never the shape source when an orthographic view exists)
+- no placeholders: (confirm: every listed part is modelled or in `notShown`; no placeholder boxes/cylinders, no guessed sizes)
+
+| # | part | real size (mm) | material / PBR | marking / note |
+|---|---|---|---|---|
+| 1 |  |  |  |  |
+
+- QA before the LOOK pass: **4-view turnaround + close-up** → `qa/turnaround.jpg` (each view posed with `VXS.frame`) · **crop test**: still recognizable at 10 % frame (72×128 px) + close-up
 
 ## 2 · World + camera journey
 - one continuous world; stations; motivated transitions only (light burst, dive, fly-through)
 - locked checkpoints: (1) Concept + facts + Scenario → (2) Mute Test + `V0..Vn` A→B → (3) `qa/look_sheet.jpg` with ≥ 3 concrete flaws fixed before full render
+- **Close-when-named (v1.8.1):** whenever the narration names a part/component, within **0.5 s** of the word (`S(i)+0.5`) frame that part to fill **30–60 % of frame height** (`VXS.frame` / `VXM.orbit` + `VXS.dof`) and show a `VXL.add` anchor on it
+- **Shot hierarchy (v1.8.1):** `establish (fov 28–35) → approach → macro (fov 18–24) → reveal → pull-back`; no two consecutive stations at the same angle/distance
+- **Reveal = explode or ghost + camera move:** `VXS.explode(group,p)` or `VXS.ghost(group,keep,v)` together with a camera move
+
+### Camera log (one row per station; v1.8.1)
+| station | az/el | fov | dist start→end | named part → 30–60%H @ S(i)+0.5 | ease |
+|---|---|---|---|---|---|
+|  |  |  |  |  |  |
 
 ## 3 · Beat sheet (one row per narration sentence; extra sub-beats so no 2-s gap)
 | # | sentence (short) | t-key | visual event at sentence start | sub-beats (word cues) | label (diegetic keyword) | SFX |
