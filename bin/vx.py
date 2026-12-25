@@ -795,7 +795,7 @@ async def _work(d, frames, deadline):
             fn = f'{fdir}/{n:06d}.jpg'
             if os.path.exists(fn): continue
             await pg.evaluate(f'seek({n / FPS})')
-            if abs(ss - 1.0) < 1e-6:
+            if abs(ss - 1.0) < 1e-6 or os.environ.get('VX_FAST_SS') == '1':
                 r = await cdp.send('Page.captureScreenshot', {'format': 'jpeg', 'quality': 95})
                 open(fn + '.tmp', 'wb').write(base64.b64decode(r['data']))
             else:
@@ -835,9 +835,10 @@ def cmd_encode(d, budget=100):
         b = min(F, a + SEG); out = f'{sdir}/s{a:06d}.mp4'
         if os.path.exists(out): continue
         if not all(os.path.exists(f'{fdir}/{n:06d}.jpg') for n in range(a, b)) or time.time() - t0 > budget - 45: todo += 1; continue
+        _vf = 'scale=720:1280:flags=lanczos:in_range=full:out_range=tv,format=yuv420p' if os.environ.get('VX_FAST_SS') == '1' else 'scale=in_range=full:out_range=tv'
+        _vcodec = ['-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', crf, '-b:v', '0', '-pix_fmt', 'yuv420p', '-color_range', 'tv'] if os.environ.get('VX_NVENC') == '1' else ['-c:v', 'libx264', '-preset', 'slow', '-crf', crf, '-pix_fmt', 'yuv420p', '-color_range', 'tv']
         sh(['ffmpeg', '-v', 'error', '-y', '-framerate', str(FPS), '-start_number', str(a), '-i', f'{fdir}/%06d.jpg', '-frames:v', str(b - a),
-            '-vf', 'scale=in_range=full:out_range=tv', '-c:v', 'libx264', '-preset', 'slow', '-crf', crf, '-pix_fmt', 'yuv420p', '-color_range', 'tv',
-            '-r', str(FPS), out + '.tmp.mp4'])
+            '-vf', _vf, *_vcodec, '-r', str(FPS), out + '.tmp.mp4'])
         nf = int(sh(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', out + '.tmp.mp4']).strip().strip(','))
         if nf != b - a: raise SystemExit(f'segment {a}: {nf} frames, expected {b - a}')
         os.replace(out + '.tmp.mp4', out)
@@ -1044,7 +1045,12 @@ if __name__ == '__main__':
     if c == 'pack':
         (cmd_pack_lite(os.path.abspath(a[1])) if '--lite' in a else cmd_pack(os.path.abspath(a[1]), '--with-video' in a)); sys.exit(0)
     if len(a) < 2: print(__doc__); sys.exit(1)
-    d = os.path.abspath(a[1]); opt = lambda k, df=None: (a[a.index(k) + 1] if k in a else df)
+    d = os.path.abspath(a[1])
+    def opt(k, df=None):
+        for i, x in enumerate(a):
+            if x == k and i + 1 < len(a): return a[i + 1]
+            if x.startswith(k + '='): return x.split('=', 1)[1]
+        return df
     o = {k[2:]: a[i + 1] for i, k in enumerate(a) if k.startswith('--') and i + 1 < len(a)}
     pos = [x for i, x in enumerate(a[2:]) if not x.startswith('--') and not (i > 0 and a[2:][i - 1].startswith('--'))]
     if c == 'new': cmd_new(d, o)
