@@ -12,6 +12,8 @@ Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
   model <proj> "<query>" | polyhaven:<id> [--name n]   CC0 model (→ vendor assets.py get) — now slimmed: ≤1024 textures → WebP → quantize → gltfpack -cc (meshopt)
   ui <proj> aug echarts tabler rtl hljs | all   opt-in UI/panel libs (v1.8): copies ONLY the chosen files into lib/vendor/ui/ + inserts their
                                  <link>/<script> tags into index.html (aug=augmented-ui, echarts, tabler, rtl=Tabler RTL, hljs=highlight.js)
+  styles [filter] [--category C] [--json]   99 Lemo-Opuscar visual styles: list the 15 categories, or search slug / English / Chinese / aka / keyword
+  style <slug|name> [--path]      read styles/<slug>/STYLE.md (art direction only — VEXORA hard rules override, SKILL §6d)
   tts <proj> [--model M] [--voice V]   ONE Gemini call for the whole narration (+ style prompt); fallback chain on quota; cached
   align <proj>                   whisper word timestamps → timing.js (VX_TIMING: per-sentence start/end + per-word times)
   check <proj>                   page loads, no JS errors / CUE MISSING, COVER GATE (cover present, title fits, 1st word 0.5–0.61 s),
@@ -96,6 +98,114 @@ async def page(d, fn, scale=1.0):
         r = await fn(pg)
         await br.close()
         return r, errs, warns
+
+# ---------------------------------------------------------------- 99 visual styles (Lemo-Opuscar, v1.9)
+def _styles_index():
+    p = f'{KIT}/styles/index.json'
+    if not os.path.exists(p): raise SystemExit('styles: styles/index.json missing — reinstall the kit')
+    return json.load(open(p, encoding='utf-8'))
+def _snorm(s):
+    import unicodedata
+    s = unicodedata.normalize('NFKC', str(s or '')).lower()
+    return re.sub(r'[\s_]+', ' ', s.replace('-', ' ')).strip()
+def _style_names(st):
+    return [st.get('slug', ''), st.get('en', ''), st.get('cn', '')] + list(st.get('aka') or [])
+def _style_hay(st):
+    return _snorm(' '.join([st.get('slug', ''), st.get('en', ''), st.get('cn', ''), st.get('category_en', ''), st.get('category_cn', ''), st.get('film', ''), st.get('line', '')] + list(st.get('aka') or []) + list(st.get('uses') or [])))
+def _style_exact(idx, q):
+    n = _snorm(q)
+    for st in idx['styles']:
+        if any(_snorm(x) == n for x in _style_names(st) if x): return st
+    return None
+def _style_search(idx, q, cat=None):
+    toks = [t for t in _snorm(q).split() if t]
+    cn = _snorm(cat) if cat else ''
+    out = []
+    for st in idx['styles']:
+        if cn and cn not in _snorm(st.get('category_en', '') + ' ' + st.get('category_cn', '')): continue
+        hay = _style_hay(st); slug = _snorm(st.get('slug', ''))
+        if toks and not all(t in hay for t in toks): continue
+        sc = 0
+        for t in toks:
+            if t in slug: sc += 12
+            if t in _snorm(st.get('en', '') + ' ' + st.get('cn', '')): sc += 4
+        if toks and _snorm(q) in slug: sc += 25
+        out.append((sc, st))
+    out.sort(key=lambda x: (-x[0], int(x[1].get('num') or 999)))
+    return [st for _, st in out]
+def _style_args(args):
+    q, cat, flags = [], None, set()
+    i = 0
+    while i < len(args):
+        x = args[i]
+        if x == '--category' and i + 1 < len(args): cat = args[i + 1]; i += 2; continue
+        if x.startswith('--category='): cat = x.split('=', 1)[1]; i += 1; continue
+        if x.startswith('--'): flags.add(x); i += 1; continue
+        q.append(x); i += 1
+    return ' '.join(q).strip(), cat, flags
+def _style_show(st, path_only=False):
+    fn = os.path.join(KIT, st['file'])
+    if path_only: print(fn); return True
+    if not os.path.exists(fn): raise SystemExit(f'style file missing: {fn}')
+    print(f"=== {st.get('en', '')} · {st['slug']}" + (f" · {st['cn']}" if st.get('cn') else '') + f" · {st.get('category_en', '')} ===")
+    print(f"source: Lemo-Opuscar by Lemomo (LemoLab), CC BY-NC 4.0 — see styles/NOTICE.md · file: styles/{st['slug']}/STYLE.md")
+    print('VEXORA hard rules override this style: 720×1280/30fps, continuous 3D (§6.2), Vazirmatn RTL, safe zones, 15-frame cover + logo CTA, Fenrir voice, CC0/SFX bank, vx.py gates (SKILL §6d).')
+    print()
+    sys.stdout.write(open(fn, encoding='utf-8').read())
+    return True
+def cmd_style(args):
+    q, cat, flags = _style_args(args)
+    if not q: print('style: name a style slug or name (e.g. `vx.py style glass-product`; list with `vx.py styles`)'); return False
+    idx = _styles_index(); st = _style_exact(idx, q)
+    if not st:
+        hits = _style_search(idx, q, cat)
+        if len(hits) == 1: st = hits[0]
+        else:
+            if hits:
+                print(f"style: '{q}' is not an exact slug/name — did you mean:")
+                for h in hits[:12]: print(f"  {h['slug']:24s} {h.get('en', '')}" + (f" · {h['cn']}" if h.get('cn') else '') + f"  [{h.get('category_en', '')}]")
+                print('Run `python3 bin/vx.py style <slug>` to read one.')
+            else: print(f"style: no style matches '{q}' — run `python3 bin/vx.py styles` for all 99")
+            return False
+    return _style_show(st, '--path' in flags)
+def cmd_styles(args):
+    q, cat, flags = _style_args(args)
+    idx = _styles_index()
+    if '--json' in flags:
+        hits = _style_search(idx, q, cat)
+        print(json.dumps({'count': len(hits), 'styles': hits}, ensure_ascii=False, indent=1)); return True
+    exact = _style_exact(idx, q) if q else None
+    if exact and not cat and '--list' not in flags: return _style_show(exact, '--path' in flags)
+    if q and not cat:
+        hits = _style_search(idx, q)
+        if len(hits) == 1: return _style_show(hits[0], '--path' in flags)
+        if not hits: print(f"styles: no match for '{q}' — run `python3 bin/vx.py styles` for all 99"); return False
+        print(f"{len(hits)} match(es) for '{q}':")
+        for st in hits:
+            need = ' ✦' if st.get('needs') else ''
+            print(f"  {st['slug']:24s} {st.get('en', '')}" + (f" · {st['cn']}" if st.get('cn') else '') + f"  [{st.get('category_en', '')}]{need}")
+        print("Run `python3 bin/vx.py style <slug>` to read the full STYLE.md.")
+        return True
+    hits = _style_search(idx, q, cat)
+    if not hits: print(f"styles: no match for filter '{q}' / category '{cat or ''}'"); return False
+    stars = [st['slug'] for st in idx['styles'] if st.get('needs')]
+    print(f"{idx.get('count', len(idx['styles']))} Lemo-Opuscar styles · {len(idx.get('categories', []))} categories · CC BY-NC 4.0 (styles/NOTICE.md)")
+    print('  read: python3 bin/vx.py style <slug>  ·  search: vx.py styles <keyword> [--category C]  ·  vx.py styles --json')
+    if stars: print('  ✦ needs an image generator (not bundled): ' + ', '.join(stars))
+    print()
+    cats = idx.get('categories') or []
+    order = [c['en'] for c in cats]
+    groups = {}
+    for st in hits: groups.setdefault(st.get('category_en', ''), []).append(st)
+    keys = [k for k in order if k in groups] + [k for k in groups if k not in order]
+    for k in keys:
+        c = next((c for c in cats if c['en'] == k), {'cn': '', 'count': len(groups[k])})
+        print(f"{k}" + (f" · {c['cn']}" if c.get('cn') else '') + f" ({len(groups[k])})")
+        for st in groups[k]:
+            need = ' ✦' if st.get('needs') else ''
+            print(f"  {st['slug']:24s} {st.get('en', '')}" + (f" · {st['cn']}" if st.get('cn') else '') + f" — {st.get('film', '')}{need}")
+        print()
+    return True
 
 # ---------------------------------------------------------------- new / sync
 def ss_of(d):
@@ -1128,6 +1238,8 @@ if __name__ == '__main__':
     c = a[0]
     if c == '_work': asyncio.run(_work(os.path.abspath(a[1]), json.load(open(a[2], encoding='utf-8')), float(a[3]))); sys.exit(0)
     if c == 'doctor': sys.exit(0 if cmd_doctor() else 2)
+    if c == 'styles': sys.exit(0 if cmd_styles(a[1:]) else 2)
+    if c == 'style': sys.exit(0 if cmd_style(a[1:]) else 2)
     if c == 'pack':
         (cmd_pack_lite(os.path.abspath(a[1])) if '--lite' in a else cmd_pack(os.path.abspath(a[1]), '--with-video' in a)); sys.exit(0)
     if len(a) < 2: print(__doc__); sys.exit(1)

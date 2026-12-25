@@ -1,6 +1,6 @@
 ---
 name: vexora-short
-description: (v1.8, 2026-12-25) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
+description: (v1.9, 2026-12-25) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
 ---
 
 # VEXORA SHORT-VIDEO STUDIO — STRICT SPEC
@@ -211,6 +211,70 @@ transition — every state change is a pure function of `t` in `VX.on(10, …)`:
 Gates are unchanged: `look`, `check`, `preview`, `motion` MUST pass with the panels in place. If a panel hides the hero, trips HAZE (flat dark/bright
 blob), or covers a label, shrink/move it — or let the 3D object carry the moment instead.
 
+## 6d · 99 Visual Styles (Opuscar) — art-direction reference only (v1.9; MUST-read before picking a look)
+
+The kit bundles **99 film-style specifications** from *Lemo-Opuscar by Lemomo (LemoLab)* (CC BY-NC 4.0, `styles/NOTICE.md`):
+`styles/<slug>/STYLE.md` (11 fixed parts: essence, materials & rendering, colour logic, type, motion quality, camera grammar, sound palette,
+native moves, pitfalls, engine, variation space) + the 15-category index `styles/README.md` + machine index `styles/index.json`.
+No demo video, code, font or audio is bundled (text only, ≈ 1.5 MB).
+
+**CLI (no project needed):**
+`$X styles` → all 99 grouped by the 15 categories · `$X styles <keyword>` → search slug / English / Chinese / aka / uses (`--category "3D & Miniature"`) ·
+`$X styles --json` → metadata · `$X style <slug|name>` → prints the full `STYLE.md` (add `--path` for the file path only).
+Examples: `python3 bin/vx.py styles glass` → `python3 bin/vx.py style glass-product`.
+
+**6d.1 Precedence — VEXORA ALWAYS WINS.** A `STYLE.md` is a **visual/art-direction vocabulary**, never a new production contract. This subsection is subordinate to `§1–§6c` **and** to `§7–§19` (including the gates); where a `STYLE.md` conflicts, this file wins:
+720×1280 portrait · 30 fps · H.264/AAC (`§5`); one continuous 3D world and one camera journey (`§6.1`); no cards, slides, bullet lists or flat
+infographics (`§6.2`); no grey technical-drawing primitives (`§6.3`); Vazirmatn RTL for every Persian word (`§0`, `§8.4`); the 15-frame cover
+(`META.cover = 0.5`), top brand and logo-burst CTA outro (`§10`); safe zones and right-hand button column (`§8`); Fenrir pure-Persian TTS with
+`META.style = ''` (`§11`); CC0/procedural music and the synthesised SFX bank (`§12`); every `vx.py` gate and the remote render path (`§13–§15`).
+Ignore any `STYLE.md` rule about 24/60 fps, 16:9/1920×1080, its own subtitle plate, its own title card/end card, its own fonts for Persian,
+its own logo, its demo layout, its `demo/` files or its `core/` tools. **Only `vx.py` gates decide pass/fail.**
+
+**6d.2 The 15 categories (and how they fit VEXORA)**
+
+| category | n | fit / best use in a VEXORA short |
+|---|---|---|
+| 3D & Miniature | 8 | **Strong** — PBR/3D look: `glass-product`, `brick-toy`, `paper-popup`, `tilt-shift`, `lowpoly-island`, `memphis-diorama`, `isometric-picture-book`, `crayon-world` |
+| Light & Lines | 5 | **Strong** — `circuit-board`, `firefly-pointillism`, `flow-field`, `oscilloscope-math`, `neon-tubes` (emissive/glow accents) |
+| Instruments & Evidence | 8 | **Strong** — `satellite-briefing`, `briefing-board`, `lidar-survey`, `microscope`, `archive-lighttable`, `security-xray`, `dark-documentary`, `thermal-camera` |
+| Line Diagrams | 8 | **Strong** — `teardown`, `iso-infographic`, `hardcore-info`, `precise-mechanism`, `instruction-manual`, `pen-plotter`, `assembly-line-diagram`, `blueprint` |
+| Data & Maps | 6 | **Strong** — `dataviz`, `white-model`, `data-physical`, `transit-map`, `map-explainer`, `pip-simulation` |
+| Screens & Interfaces | 6 | **Good** — `dark-keynote`, `hologram-hud`, `desktop-flythrough`, `spreadsheet`, `one-bit-dither`, `living-screencast` (diegetic UI/HUD, `§6c`) |
+| Graphic & Type | 8 | **Good as accent** — `swiss-motion`, `spy-titles`, `art-deco`, `pictogram-motion`, `bauhaus-shapes`, `flat-space-explainer`, `silhouette-rhythm`, `text-flash-cuts ✦` |
+| Film & Tape | 5 | **Good as treatment** — `ascii-crt`, `silent-film`, `backrooms`, `scratch-film`, `double-exposure` (post/grade only; keep 30 fps) |
+| Print & Printmaking | 8 | **Good as palette/material** — `halftone-dossier`, `risograph`, `engraving`, `woodcut`, `silkscreen-poster`, `printed-long-take`, `pop-art`, `vintage-collage` |
+| Painting & Illustration | 5 | **Selective** — `watercolor`, `impasto`, `urban-sketch`, `colored-pencil`, `crayon-book` (texture/stroke feel on 2.5D plates) |
+| Traditional Crafts | 7 | **Selective** — `ink-wash`, `stained-glass`, `paper-lantern`, `papercut-red`, `shadow-puppet`, `ukiyoe`, `gilded-illumination` |
+| Cartoons | 6 | **Selective** — `cel-anime-80s`, `scifi-toon`, `rubber-hose`, `midcentury-toon`, `manga-panels ✦`, `comic-history ✦` (never toon-ify a hero, `§4b.6`) |
+| Games | 4 | **Selective** — `pixel-rpg`, `hd-2d`, `microgame`, `game-show` (HUD/pacing only) |
+| Edit & Documentary | 8 | **Selective** — `caption-news`, `newsreel`, `countdown`, `city-symphony`, `visual-investigation`, `kino-montage`, `telestrator`, `news-package` (structure/pacing; not full-frame cards) |
+| Sketch & Board | 7 | **Flavour only** — `whiteboard`, `chalkboard`, `sketchnote`, `stick-explainer`, `ipad-sketch`, `marker-paper`, `one-line`: flat 2D conflicts with `§6.1–6.3`; borrow only palette/line/label feel for diegetic elements |
+
+✦ = needs an image generator the kit does not bundle (`comic-history`, `text-flash-cuts`, `manga-panels`) — skip unless the owner supplies images.
+Any style that would force a flat page, card, slide, bullet list or text-only screen is **not usable as-is**; use its colour/material/motion/sound logic inside the
+continuous 3D world, or pick a stronger-fit style. Never mix more than one primary style (one accent style at most).
+
+**6d.3 How to use one in a project (no approval round)**
+1. Pick 1 primary style that fits the topic (`$X styles <keyword>` → `$X style <slug>`); record `- Opuscar style: <slug> — <why>` in `brief.md §0` and the credit in `CREDITS.md`.
+2. Read `STYLE.md §1–§9`; skip §10 Engine (paths/APIs belong to the upstream library) and its demo references. Keep the topic, story and facts VEXORA's (`§3–§4b`).
+3. Translate its **colour logic, material/lighting notes, motion quality, camera grammar, sound palette and native moves** into `§6b`/`§6c` + `story.js`; keep all VEXORA setup (`VXS.studio/floor/finish`, `VXS.frame`, `VX3.world`) and gates.
+4. Do **not** copy any demo's story, shot list, layout, character, logo, typeface or music (`§17`; style refs teach grammar only). Credit in `CREDITS.md`: «Style reference: Lemo-Opuscar by Lemomo (LemoLab) — <slug> (CC BY-NC 4.0)».
+
+**6d.4 Compatible techniques worth carrying into every VEXORA short (distilled from the 99 styles)**
+- **Colour logic:** neutral ground + **one accent reserved for what matters** (hero part, key number, payoff); two accent-coloured things = one is wrong. A problem colour may exist only while the problem exists. Order values: ground darkest → product mid → labels lightest; text contrast follows the ground (ink on light / white on dark, never colour on colour).
+- **Materials / light:** for glass & metal a strip-light studio reads cleaner than a cluttered HDRI (emissive strips behind/beside, a soft top box, accent card — `VXS.studio` already does this); **anything inside transmissive glass must be opaque**; frosted glass needs something bright behind or inside it; dispersion/rainbow only on thick glass edges or caustics, never as a surface/type gradient; keep bloom for emissives only (`§6.8`).
+- **Motion:** camera curves smooth and monotone; never a locked-off shot. For pixel/cel/stop-motion flavour you may *step prop animation* on twos, but **camera and light stay smooth every frame** (30 fps output unchanged). UI/precision styles snap to a grid; everything still lands on a beat (`§7`). One **signature shot** per film (a oner, a scale reveal, a transition made from the medium).
+- **Camera grammar:** every shot needs a reason; use ≥ 4 different moves and real framing changes (VEXORA's shot hierarchy already requires this); at key moments the subject fills ≥ ⅓ of frame height (close-when-named demands 30–60 % for named parts). 2.5D depth formula `s = 1/(1/zoom − z)`; any effect that follows a subject goes through the **one world→screen function** (never hand-typed screen coordinates).
+- **Sound:** every visible action has a sound; three layers — ambience, foley, music; at least **two real silences** before the turn/payoff, and the first sound after silence is the important one; use sound as a transition (J-cut: next sound early; L-cut: last sound over the cut). Map the style's palette onto the **12-file VEXORA SFX bank** (`whoosh, swish, riser, boom, chime, shimmer, pop, tick, blip, zap, shutter, waves`) + CC0/procedural music — never import third-party samples.
+- **Reading time:** a label/title that stays on screen should hold ≥ `max(1.8 s, speech + 0.6 s)` (subtitles stay governed by `§8.4` + alignment); never let a label scroll out before it is read; on a busy texture give it a dark backing (`§8.3`).
+- **Cost control:** keep `META.ss` supersampling (`§6b.9`); subtle grain belongs to post/finish, not per-frame canvas noise; hide stations you are not showing (`§6.10`).
+- **Pitfalls to check in `look`/`motion`:** subject too small or pushed to the frame edge; too dark or colour-on-colour; subtitles covering the subject; a timed effect that stops tracking after the camera moves; over-magnified weak imagery; blank/glitch frames.
+
+**6d.5 Not adopted from `STYLE.md` (always VEXORA's):** frame rate/resolution/duration, 16:9, own subtitle/caption system, own title & end cards, own logo/watermark,
+languages on screen (Persian RTL + optional short Latin sub-line only), fonts for Persian (Vazirmatn only), voice/TTS, music sources, `core/` tools, demo files.
+If a style rule cannot be honoured without breaking `§5`, `§6.1–§6.3`, `§8`, `§10–§12` or a gate, drop that rule and keep the rest.
+
 ## 7. No dead time (motion law)
 
 
@@ -402,3 +466,4 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 Linux/macOS, Python 3.10+, `pip install playwright numpy faster-whisper pillow beautifulsoup4 trafilatura pypdf lxml`, `python3 -m playwright install --with-deps chromium`, ffmpeg, Node 18+, `export GEMINI_API_KEY=…`. GPU: `VX_GPU=1`. Run `$X doctor` first. Node powers `gltf-transform` and `gltfpack` (both vendored under `vendor/world-video/.node/`; the meshoptimizer WASM `gltfpack` and the three `MeshoptDecoder` are bundled, so GLB slimming + decoding work offline).
 
 Worked example: `examples/phone_camera/` («وقتی با گوشی عکس می‌گیری، داخلش چه اتفاقی می‌افته؟», 74.6 s).
+

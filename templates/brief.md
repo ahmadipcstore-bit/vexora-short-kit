@@ -5,6 +5,7 @@
 - audience: VEXORA followers (curious Persian-speaking, tech/science)
 - length target: (30 s – 3 min, chosen from the content)
 - accent palette over black:
+- Opuscar style (optional, SKILL §6d — one primary slug; art direction only): 
 
 ## 1 · Reference study + Model Sheet (MANDATORY before modelling; v1.8.1)
 For every hero object: real colours (hex), materials (metal / glass / plastic / ceramic …, PBR values), proportions, distinctive details — each with a source (photo page, datasheet, Wikipedia line).

@@ -1,4 +1,4 @@
-# vexora-short (v1.8.1, 2026-12-25)
+# vexora-short (v1.9.0, 2026-12-25)
 
 Short cinematic 3D Instagram videos for **VEXORA** (@vexora_ir_). Read `SKILL.md` first (hard rules + doc map).
 
@@ -29,9 +29,15 @@ lib/      vx_engine.js (timeline, beats, layers) · vx_three.js (renderer, PBR p
 templates/project/  index.html meta.js narration.js story.js   templates/brief.md facts.md
 assets/   brand/ (logo source + processed) · sfx/ (synthesised)
 docs/     00–07
+styles/   99 Lemo-Opuscar visual styles (STYLE.md + README index + index.json, text only; art-direction reference, SKILL §6d) · NOTICE.md (CC BY-NC 4.0)
 vendor/   lesson-video/bin/lv.py · world-video/bin/{ingest.py, assets.py}  (copied; the kit needs no sibling toolkit)
 examples/phone_camera/   v1.3 reference project (story.js, brief.md, narration.js, timing.js, prep_textures.py — predates v1.4/v1.5 vx_studio/vx_devices/Scenario; no final mp4 shipped)
 ```
+
+## v1.9.0 (2026-12-25)
+- **99 Lemo-Opuscar styles** (`styles/<slug>/STYLE.md`, 15-category `styles/README.md`, `styles/index.json`, `styles/NOTICE.md`): text-only integration, no demo media; VEXORA hard rules always override (SKILL §6d).
+- **CLI:** `python3 bin/vx.py styles [filter] [--category C] [--json]` lists/searches the 99 styles; `python3 bin/vx.py style <slug|name> [--path]` prints the chosen `STYLE.md`.
+- `SKILL.md §6d` — precedence, category fit table, compatible cinematography/colour/sound techniques distilled from the styles; `templates/brief.md §0` records the chosen style.
 
 ## v1.8.1 (2026-12-25)
 - **Directing & 3D upgrades**: close-when-named + Camera Log (`SKILL.md §6b.3/§6b.5`, `templates/brief.md §2`, `docs/03`), Model Sheet + 4-view turnaround (`qa/turnaround.jpg`) + crop test (`SKILL.md §6.5/§15b L1`, `templates/brief.md §1`, `docs/04`), motion budget (one spring per film) under `SKILL.md §6b.5` / `docs/03`.
