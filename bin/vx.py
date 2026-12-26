@@ -5,18 +5,21 @@ Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
   doctor                         python deps, chromium, ffmpeg, whisper, Gemini key/models, asset + music sources
   new <proj> [--slug s]          project from templates/project (+ lib, brand files, SFX)
   ingest <proj> <input> [--as extra] [--title T]   html | url | pdf | txt | '-'  → src/source.txt (+ extra_*.txt)
-  verify <proj>                  FACT GATE: facts.md quotes ⊂ sources, every content sentence covered, numbers/quantity words ⊂ facts
+  verify <proj>                  FACT GATE (facts.md quotes ⊂ sources, every content sentence covered, numbers/quantity words ⊂ facts)
+                                 + STYLE GATE (META.styleId = one of the 99 styles in styles/index.json — v2.1.1 MUST)
   photo <proj> polyhaven:<hdri-id> [--crop x0,y0,x1,y1] [--name n] [--w 1024]   CC0 photo (tonemapped HDRI crop) → assets/img + WV_IMG
   img <proj> <file> --name n --license L --author A --source URL                any local image → WV_IMG (licence recorded)
   hdri <proj> <polyhaven-id>     CC0 HDRI for lighting (→ vendor assets.py hdri)
   model <proj> "<query>" | polyhaven:<id> [--name n]   CC0 model (→ vendor assets.py get) — now slimmed: ≤1024 textures → WebP → quantize → gltfpack -cc (meshopt)
   ui <proj> aug echarts tabler rtl hljs | all   opt-in UI/panel libs (v1.8): copies ONLY the chosen files into lib/vendor/ui/ + inserts their
                                  <link>/<script> tags into index.html (aug=augmented-ui, echarts, tabler, rtl=Tabler RTL, hljs=highlight.js)
-  styles [filter] [--category C] [--json]   99 Lemo-Opuscar visual styles: list the 15 categories, or search slug / English / Chinese / aka / keyword
+  styles [filter] [--category C] [--json]   99 Lemo-Opuscar visual styles: list the 15 categories (with uses) or search slug / English / Chinese / aka / keyword
   style <slug|name> [--path]      read styles/<slug>/STYLE.md (art direction only — VEXORA hard rules override, SKILL §6d)
+                                 EVERY project MUST pick one: set META.styleId = '<slug>' in meta.js + the Style line in brief.md §0 (STYLE GATE, v2.1.1)
   tts <proj> [--model M] [--voice V]   ONE Gemini call for the whole narration (+ style prompt); fallback chain on quota; cached
   align <proj>                   whisper word timestamps → timing.js (VX_TIMING: per-sentence start/end + per-word times)
-  check <proj>                   page loads, no JS errors / CUE MISSING, COVER GATE (cover present, title fits, 1st word 0.5–0.61 s),
+  check <proj>                   STYLE GATE (META.styleId = one of the 99 styles in styles/index.json — v2.1.1 MUST), page loads,
+                                 no JS errors / CUE MISSING, COVER GATE (cover present, title fits, 1st word 0.5–0.61 s),
                                  BEAT GATE, CAMERA GATE, LABEL GATE (clamp ≤ 40 px across the WHOLE lifetime, anchor on screen,
                                  LABEL SIZE ≥ 22 px, label×label / label×HUD / label×subtitle / button-column overlap, busy-background WARN)
                                  + SAFE-ZONE GATE, subtitle fit
@@ -181,6 +184,11 @@ def cmd_style(args):
             else: print(f"style: no style matches '{q}' — run `python3 bin/vx.py styles` for all 99")
             return False
     return _style_show(st, '--path' in flags)
+def _style_uses(st):
+    return ', '.join(st.get('uses') or [])
+def _style_pick_hint():
+    return ("choose ONE of the 99: `python3 bin/vx.py styles` (all 99 by 15 categories) or `python3 bin/vx.py styles <keyword>` → "
+            "read it with `python3 bin/vx.py style <slug>` → set `styleId: '<slug>'` in meta.js + the Style line in brief.md §0")
 def cmd_styles(args):
     q, cat, flags = _style_args(args)
     idx = _styles_index()
@@ -196,14 +204,21 @@ def cmd_styles(args):
         print(f"{len(hits)} match(es) for '{q}':")
         for st in hits:
             need = ' ✦' if st.get('needs') else ''
-            print(f"  {st['slug']:24s} {st.get('en', '')}" + (f" · {st['cn']}" if st.get('cn') else '') + f"  [{st.get('category_en', '')}]{need}")
+            uses = _style_uses(st)
+            print(f"  {st['slug']:24s} {st.get('en', '')}" + (f" · {st['cn']}" if st.get('cn') else '') + f"  [{st.get('category_en', '')}]{need}" + (f" — {uses}" if uses else ''))
         print("Run `python3 bin/vx.py style <slug>` to read the full STYLE.md.")
         return True
     hits = _style_search(idx, q, cat)
     if not hits: print(f"styles: no match for filter '{q}' / category '{cat or ''}'"); return False
-    stars = [st['slug'] for st in idx['styles'] if st.get('needs')]
-    print(f"{idx.get('count', len(idx['styles']))} Lemo-Opuscar styles · {len(idx.get('categories', []))} categories · CC BY-NC 4.0 (styles/NOTICE.md)")
-    print('  read: python3 bin/vx.py style <slug>  ·  search: vx.py styles <keyword> [--category C]  ·  vx.py styles --json')
+    total = idx.get('count', len(idx['styles']))
+    stars = [st['slug'] for st in hits if st.get('needs')]
+    if q or cat:
+        flt = ' + '.join(([f"'{q}'"] if q else []) + ([f'category {cat!r}'] if cat else []))
+        print(f"{len(hits)} of {total} Lemo-Opuscar styles · filter: {flt} · CC BY-NC 4.0 (styles/NOTICE.md)")
+    else:
+        print(f"{total} Lemo-Opuscar styles · {len(idx.get('categories', []))} categories · CC BY-NC 4.0 (styles/NOTICE.md)")
+    print('  read one: python3 bin/vx.py style <slug>  ·  filter: vx.py styles <keyword> [--category "3D & Miniature"]  ·  vx.py styles --json')
+    print('  MUST: set META.styleId = \'<slug>\' in meta.js + the Style line in brief.md §0 — vx.py check/verify STYLE GATE (SKILL §6d, v2.1.1)')
     if stars: print('  ✦ needs an image generator (not bundled): ' + ', '.join(stars))
     print()
     cats = idx.get('categories') or []
@@ -216,9 +231,49 @@ def cmd_styles(args):
         print(f"{k}" + (f" · {c['cn']}" if c.get('cn') else '') + f" ({len(groups[k])})")
         for st in groups[k]:
             need = ' ✦' if st.get('needs') else ''
-            print(f"  {st['slug']:24s} {st.get('en', '')}" + (f" · {st['cn']}" if st.get('cn') else '') + f" — {st.get('film', '')}{need}")
+            uses = _style_uses(st)
+            print(f"  {st['slug']:24s} {st.get('en', '')}" + (f" · {st['cn']}" if st.get('cn') else '') + (f" — {uses}" if uses else '') + need)
         print()
     return True
+
+# ---------------------------------------------------------------- STYLE GATE (v2.1.1, SKILL §6d MUST — no default look)
+STYLE_PLACEHOLDERS = {'', 'default', 'none', 'null', 'n/a', 'na', 'tbd', '-', 'empty', 'any'}
+def style_gate(d):
+    """META.styleId MUST be one of the 99 styles in styles/index.json (v2.1.1: every video picks a style — SKILL §6d)."""
+    m = meta(d)
+    idx = _styles_index()
+    ok = True
+    raw = m.get('styleId')
+    sid = '' if raw is None else str(raw).strip()
+    if 'styleId' not in m or _snorm(sid) in {_snorm(x) for x in STYLE_PLACEHOLDERS}:
+        why = ('META.styleId is missing from meta.js' if 'styleId' not in m else
+               ('META.styleId is empty' if not sid else f"META.styleId = {sid!r} is a placeholder (default/none)"))
+        print(f'STYLE GATE: {why} — every video MUST pick one of the 99 Lemo-Opuscar styles (SKILL §6d, v2.1.1).')
+        print(f'  {_style_pick_hint()}.')
+        ok = False
+    else:
+        st = _style_exact(idx, sid)
+        if not st:
+            print(f"STYLE GATE: META.styleId = {sid!r} is not in styles/index.json — it MUST be one of the 99 style slugs (e.g. glass-product, teardown, dark-keynote).")
+            hits = [x for x in _style_search(idx, sid) if x['slug'] != sid][:6]
+            if hits: print('  did you mean: ' + ', '.join(f"{h['slug']} ({h.get('en', '')})" for h in hits))
+            print(f'  {_style_pick_hint()}.')
+            ok = False
+        elif not os.path.exists(os.path.join(KIT, st['file'])):
+            print(f"STYLE GATE: style {st['slug']!r} is in styles/index.json but {st['file']} is missing — reinstall the kit.")
+            ok = False
+        else:
+            if sid != st['slug']:
+                print(f"style: {st['slug']} · {st.get('en', '')} · {st.get('category_en', '')} (META.styleId {sid!r} resolved to the slug {st['slug']!r} — write the slug in meta.js)")
+            else:
+                print(f"style: {st['slug']} · {st.get('en', '')} · {st.get('category_en', '')}")
+            bf = f'{d}/brief.md'
+            if os.path.exists(bf):
+                txt = open(bf, encoding='utf-8').read()
+                mm = re.search(r'^- Style[^\n:]*:[ \t]*(\S.*)$', txt, re.M) or re.search(r'^- Opuscar style[^\n:]*:[ \t]*(\S.*)$', txt, re.M)
+                if not mm:
+                    print(f"warn: brief.md §0 has no filled Style line — write «{st['slug']} — why it fits this topic» beside `- Style …:` (SKILL §6d.3)")
+    return ok
 
 # ---------------------------------------------------------------- new / sync
 def ss_of(d):
@@ -361,7 +416,7 @@ def cmd_verify(d):
     src = ''
     for f in sorted(glob.glob(f'{d}/src/*.txt')):
         if os.path.basename(f) == 'source.txt' or os.path.basename(f).startswith('extra_'): src += '\n' + open(f, encoding='utf-8').read()
-    S = fnorm(src); ok = True
+    S = fnorm(src); ok = style_gate(d)
     rows = [[x.strip() for x in l.strip().strip('|').split('|')] for l in open(f'{d}/src/facts.md', encoding='utf-8').read().splitlines() if re.match(r'^\|\s*[FR]\d', l)]
     N = narr(d); m = meta(d); cta = m.get('ctaIndex', len(N) - 1); covered = set(); claims = ''; claims_raw = ''
     for r in rows:
@@ -703,6 +758,7 @@ LABEL_AUDIT_JS = r"""(() => {
 })()"""
 
 def cmd_check(d, quiet=False):
+    style_ok = style_gate(d)
     async def f(pg):
         rep = await pg.evaluate('VX_REPORT()')
         cam = await pg.evaluate("""(()=>{const out=[];for(let t=0;t<=CONTENT_END;t+=0.1){const c=VX3.camState(t);if(c)out.push([t,c.p,c.l,c.fov]);}return out})()""")
@@ -795,6 +851,7 @@ def cmd_check(d, quiet=False):
     for s in subs:
         if s['bottom'] > 1055 or s['h'] > 112: print(f"SUBTITLE PROBLEM t={s['t']} bottom {s['bottom']} height {s['h']} «{s['txt']}»"); ok = False
     print(f"subtitles: {len(subs)} chunks, max height {max((s['h'] for s in subs), default=0)}px, lowest bottom {max((s['bottom'] for s in subs), default=0)}px; HUD top {hud['top']:.0f}px")
+    ok = ok and style_ok
     print('CHECK', 'OK' if ok else 'PROBLEMS'); return ok
 
 # ---------------------------------------------------------------- stills / preview

@@ -15,7 +15,7 @@ $X new $P --slug <slug>
 $X ingest $P <file.html | https://… | file.pdf | file.txt | ->          # main source → src/source.txt
 $X ingest $P https://en.wikipedia.org/wiki/… --as extra                # each extra fetched source → src/extra_*.txt
 ```
-Write `src/facts.md` (F-rows with verbatim quotes, R-rows for hook/rhetoric). GATE (after the script): `$X verify $P` → VERIFY OK.
+Write `src/facts.md` (F-rows with verbatim quotes, R-rows for hook/rhetoric). GATE (after the script): `$X verify $P` → VERIFY OK + STYLE GATE (`META.styleId` must be one of the 99 styles in `styles/index.json` — v2.1.1 MUST; set it with the Style line in `brief.md §0`).
 
 ## Stage 2 — Script (docs/01)
 `narration.js`: `window.NARR = [ … ]`, ONE sentence per item (each item becomes a visual beat), hook first, last item = CTA
@@ -24,7 +24,7 @@ Length: Fenrir on gemini-3.8-flash-tts read ≈2.3–2.4 words/s; `META.tempo` 1
 So ≈200 words ≈ 70 s of voice. GATE: VERIFY OK.
 
 ## Stage 3 — Brief (docs/03, docs/04)
-`brief.md`: §1 **reference study** (real colours / materials / proportions per hero object, with sources), §2 world + stations +
+`brief.md`: §0 **Style line — MUST (v2.1.1)**: name · slug of ONE of the 99 styles in `styles/index.json` + why it fits this topic (mirror it in `meta.js` `META.styleId`; pick with `$X styles` → `$X style <slug>`, SKILL §6d; `verify`/`check` run the STYLE GATE), §1 **reference study** (real colours / materials / proportions per hero object, with sources), §2 world + stations +
 camera journey + motivated transitions, §3 beat sheet (one row per sentence + word sub-beats + label + SFX), §4 assets/licences.
 
 ## Stage 4 — Assets
@@ -53,7 +53,7 @@ GATE: `ALIGN OK` (ratio ≥ .6) and no “style prompt” / leading junk left (a
 
 ## Stage 7 — QA before render (docs/07)
 ```
-$X check $P          # JS errors, CUE MISSING, COVER GATE, BEAT GATE, CAMERA GATE, LABEL GATE (whole-life clamp + anchor on screen + size, label×label / HUD / subtitle / cover / button-column overlap, busy-background WARN), SAFE ZONES, subtitle fit → CHECK OK
+$X check $P          # STYLE GATE (META.styleId in styles/index.json — v2.1.1), JS errors, CUE MISSING, COVER GATE, BEAT GATE, CAMERA GATE, LABEL GATE (whole-life clamp + anchor on screen + size, label×label / HUD / subtitle / cover / button-column overlap, busy-background WARN), SAFE ZONES, subtitle fit → CHECK OK
 $X beatstills $P     # still at every beat (+0.45 s), contact sheets qa/beats_sheet_*.png → LOOK at every one
 $X preview $P        # 2-fps half-res preview (resumable) + PRE-RENDER MOTION, HAZE, LOGO-ZONE gates; sheets qa/preview_sheet_*.png
 $X still $P 0 0.23 0.47 0.5 0.67 1 --scale 1     # the cover (frames 0, 7, 14, 15, 20, 30) → LOOK

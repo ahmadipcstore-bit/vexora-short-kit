@@ -12,6 +12,11 @@ window.META = {
   // KEEP EMPTY (v1.8.2): Gemini TTS often READS a style directive aloud in English/gibberish before the Persian text;
   // Fenrir already delivers energetically on pure Persian text. Set one short «Say … :» line only if truly needed (align trims it).
   style: '',
+  // MUST (v2.1.1, SKILL §6d): one of the 99 Lemo-Opuscar visual styles — run `python3 bin/vx.py styles` (all 99 by the 15 categories),
+  // read the chosen one with `python3 bin/vx.py style <slug>`, then put its slug here (e.g. 'glass-product', 'teardown', 'dark-keynote')
+  // and record the same slug + why it fits the topic in brief.md §0 Style line. There is NO default look.
+  // vx.py check and vx.py verify FAIL (STYLE GATE) when styleId is missing, empty, default/none, or not a slug in styles/index.json.
+  styleId: '',
   tempo: 1.0, maxPause: 0.38,   // voice tightening (atempo keeps pitch; long pauses shortened)
   cover: 0.5,                      // COVER (§10.0): frames 0–14 are the cover/thumbnail; story + voice start here. MUST stay 0.5
   lead: 0.03,                      // voice starts this many seconds AFTER the cover (first word ≈ 0.53–0.6 s; check gates 0.5–0.61)

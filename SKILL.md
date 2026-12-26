@@ -1,11 +1,11 @@
 ---
 name: vexora-short
-description: (v2.1.0, 2026-12-26) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
+description: (v2.1.1, 2026-12-26) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
 ---
 
 # VEXORA SHORT-VIDEO STUDIO — STRICT SPEC
 
-> Version: **2.1.0** (2026-12-26) — details in `CHANGELOG.md`.
+> Version: **2.1.1** (2026-12-26) — details in `CHANGELOG.md`.
 > Language of this file: **MUST** = mandatory, a video that breaks it is not delivered. **NEVER** = forbidden. **SHOULD** = default, deviate only with a written reason in `brief.md`.
 > These rules are the owner's decisions (علی احمدی, 2026-12-23). An agent NEVER relaxes, "simplifies" or reinterprets them. When a rule and convenience conflict, the rule wins. When two rules conflict, the higher-numbered section loses to the lower-numbered one.
 
@@ -218,7 +218,7 @@ transition — every state change is a pure function of `t` in `VX.on(10, …)`:
 Gates are unchanged: `look`, `check`, `preview`, `motion` MUST pass with the panels in place. If a panel hides the hero, trips HAZE (flat dark/bright
 blob), or covers a label, shrink/move it — or let the 3D object carry the moment instead.
 
-## 6d · 99 Visual Styles (Opuscar) — art-direction reference only (v1.9; MUST-read before picking a look)
+## 6d · 99 Visual Styles (Opuscar) — MUST pick one for every video (v1.9; MUST since v2.1.1)
 
 The kit bundles **99 film-style specifications** from *Lemo-Opuscar by Lemomo (LemoLab)* (CC BY-NC 4.0, `styles/NOTICE.md`):
 `styles/<slug>/STYLE.md` (11 fixed parts: essence, materials & rendering, colour logic, type, motion quality, camera grammar, sound palette,
@@ -226,9 +226,17 @@ native moves, pitfalls, engine, variation space) + the 15-category index `styles
 No demo video, code, font or audio is bundled (text only, ≈ 1.5 MB).
 
 **CLI (no project needed):**
-`$X styles` → all 99 grouped by the 15 categories · `$X styles <keyword>` → search slug / English / Chinese / aka / uses (`--category "3D & Miniature"`) ·
+`$X styles` → all 99 grouped by the 15 categories, each with its `uses` tags · `$X styles <keyword>` → search slug / English / Chinese / aka / uses (`--category "3D & Miniature"`) ·
 `$X styles --json` → metadata · `$X style <slug|name>` → prints the full `STYLE.md` (add `--path` for the file path only).
 Examples: `python3 bin/vx.py styles glass` → `python3 bin/vx.py style glass-product`.
+
+**6d.0 MUST — no default look (v2.1.1, owner decision 2026-12-26).** Every video MUST pick **ONE style** from `styles/index.json` that fits
+its topic (use the category fit table in 6d.2 and the `uses` tags from `$X styles`), read its `STYLE.md`, **apply its colour palette /
+lighting / materials / feel in the scene** (keeping Persian RTL readability and the VEXORA brand rules of §6.1–§6b/§8/§10), record
+`- Style: <Name> · <slug> — <why it fits the topic>` in `brief.md §0`, and set **`META.styleId: '<slug>'`** in `meta.js`.
+`$X verify` and `$X check` both run the **STYLE GATE** and FAIL when `styleId` is missing, empty, `default`/`none`, or not a slug in
+`styles/index.json` — old projects without `styleId` fail until one is chosen. Shipping the template's default accent/light with no chosen
+style is a gate failure and laziness (§14b.3), not a style choice.
 
 **6d.1 Precedence — VEXORA ALWAYS WINS.** A `STYLE.md` is a **visual/art-direction vocabulary**, never a new production contract. This subsection is subordinate to `§1–§6c` **and** to `§7–§19` (including the gates); where a `STYLE.md` conflicts, this file wins:
 720×1280 portrait · 30 fps · H.264/AAC (`§5`); one continuous 3D world and one camera journey (`§6.1`); no cards, slides, bullet lists or flat
@@ -263,9 +271,9 @@ Any style that would force a flat page, card, slide, bullet list or text-only sc
 continuous 3D world, or pick a stronger-fit style. Never mix more than one primary style (one accent style at most).
 
 **6d.3 How to use one in a project (no approval round)**
-1. Pick 1 primary style that fits the topic (`$X styles <keyword>` → `$X style <slug>`); record `- Opuscar style: <slug> — <why>` in `brief.md §0` and the credit in `CREDITS.md`.
+1. **Pick** 1 primary style that fits the topic (`$X styles` → category + `uses`; `$X styles <keyword>` → `$X style <slug>`); **set `META.styleId: '<slug>'` in `meta.js`** and record `- Style: <Name> · <slug> — <why it fits this topic>` in `brief.md §0` (mirrors `styleId`; STYLE GATE v2.1.1) and the credit in `CREDITS.md`. This is mandatory for every video.
 2. Read `STYLE.md §1–§9`; skip §10 Engine (paths/APIs belong to the upstream library) and its demo references. Keep the topic, story and facts VEXORA's (`§3–§4b`).
-3. Translate its **colour logic, material/lighting notes, motion quality, camera grammar, sound palette and native moves** into `§6b`/`§6c` + `story.js`; keep all VEXORA setup (`VXS.studio/floor/finish`, `VXS.frame`, `VX3.world`) and gates.
+3. Translate its **colour logic, material/lighting notes, motion quality, camera grammar, sound palette and native moves** into `§6b`/`§6c` + `story.js` **and into the topic palette/light** — set `META.accent`/`subHi` and the stations' lights/materials so the chosen style is visibly the look of the video (not just metadata); keep all VEXORA setup (`VXS.studio/floor/finish`, `VXS.frame`, `VX3.world`) and gates.
 4. Do **not** copy any demo's story, shot list, layout, character, logo, typeface or music (`§17`; style refs teach grammar only). Credit in `CREDITS.md`: «Style reference: Lemo-Opuscar by Lemomo (LemoLab) — <slug> (CC BY-NC 4.0)».
 
 **6d.4 Compatible techniques worth carrying into every VEXORA short (distilled from the 99 styles)**
@@ -378,12 +386,12 @@ right column x > 636, y > 640: like/comment/share buttons → no labels, chips o
 |---|---|---|---|
 | 0 | read input, ask fundamentals (§2) | — | you can state the one idea, hook, angle |
 | 1 | project + ingest | `$X new $P --slug s` · `$X ingest $P <in>` · `--as extra` per source | sources saved in `src/` |
-| 2 | scenario + script + facts | `brief.md` Scenario (§4b), `narration.js`, `src/facts.md` · `$X script $P` · `$X verify $P` | **SCRIPT OK + VERIFY OK** |
-| 3 | brief | `brief.md`: §1 reference study, §2 world/stations/camera/transitions, §3 beat sheet (one row per sentence + sub-beats + label + SFX), §4 assets/licences, palette reason | complete |
+| 2 | scenario + script + facts | `brief.md` Scenario (§4b), `narration.js`, `src/facts.md` · `$X script $P` · `$X verify $P` | **SCRIPT OK + VERIFY OK** (incl. **STYLE GATE**: `META.styleId` in `styles/index.json`) |
+| 3 | brief | `brief.md`: §0 Style line (MUST: name · slug + why), §1 reference study, §2 world/stations/camera/transitions, §3 beat sheet (one row per sentence + sub-beats + label + SFX), §4 assets/licences, palette reason | complete |
 | 4 | assets | `$X hdri` · `$X model` · `$X photo` · `$X img` · `$X music` · `$X ui $P aug echarts rtl hljs` (only if the video has diegetic UI, §6c) | licences recorded; only the UI libs you named are linked |
 | 5 | story | `story.js`: world, camera tracks, `beat()` per sentence, labels, SFX, `VX3._cam` | — |
 | 6 | voice | `$X tts $P` (1 call) · `$X align $P` | **ALIGN OK** (ratio ≥ .6), no spoken prompt left |
-| 7 | QA before render | `$X look` (§6b.8) · `$X check` · `$X beatstills` · `$X preview` · `$X still $P t… --scale 1` | **CHECK OK** (cover / beats / camera / **LABEL GATE: clamp over the whole life + no label overlap** / safe zones / subtitles), pre-render motion OK, every beat still LOOKED at |
+| 7 | QA before render | `$X look` (§6b.8) · `$X check` · `$X beatstills` · `$X preview` · `$X still $P t… --scale 1` | **CHECK OK** (**STYLE GATE**: `META.styleId` in `styles/index.json` / cover / beats / camera / **LABEL GATE: clamp over the whole life + no label overlap** / safe zones / subtitles), pre-render motion OK, every beat still LOOKED at |
 | 8 | mix + render | `$X mix` · `$X chunk` (repeat → FRAMES DONE) · `$X encode` (repeat → ENCODE DONE) · `$X assemble` | sync gate, format gate |
 | 9 | post-render QA | `$X motion` · `$X frames $P t…` → look at `qa/final_sheet.png` | **MOTION OK + FLICKER OK**, final frames looked at |
 | 10 | deliver | `$X deliver $P` | mp4 + narration + CREDITS |
@@ -406,7 +414,7 @@ The 2026-12-25 field runs showed agents not naming themselves on the remote rend
 
 **14b.1 Agent identity (MUST).** EVERY request to the remote render server — `/ping`, `/upload`, `/run`, `/job`, `/redo`, `/file` — MUST send the header `X-Agent-Name: <AgentName>` with the agent's REAL name (e.g. `Pick`, `Muse`, `hark1` …) — NEVER empty, NEVER the placeholder `Agent`. The same name MUST also be stated in the work report and status message: `agent: <AgentName>`. The bundled client reads it from `--agent <Name>` / env `VX_AGENT_NAME` and refuses to run without it (`tools/remote-render/vxr.py`); a hand-written client sets the same header on every request and puts `"agent": "<AgentName>"` in the `/run` payload.
 **14b.2 Slim the zip + report exact sizes (MUST).** BEFORE uploading the render zip: delete temporary/intermediate raw audio files, duplicate `.glb` files (when the bundled `.glb.js` exists), and QA/python caches (`qa/`, `__pycache__/`, `*.pyc`, `out/`), so the zip is as small as it should be (§14.3; since v2.1.0 `vxr.py upload` does this automatically: it skips `out/`, `qa/`, `.git/`, `__pycache__/`, `*.pyc`, `*.part/*.raw/*.f32`, `final/*.mp4`, raw/intermediate audio (`audio/raw*`, `narration_<hash>.wav`, `music_src.*`, `voice_norm.wav`) and every `.glb` that has a `.glb.js` bundle, and reports the measured zip MB). The agent MUST MEASURE and state in the final report AND the live status message: the exact uploaded zip size (in MB), the exact final `mp4` size (in MB), and the render duration (start → frames/encode/assemble done). No guessed numbers — read them from the file (`ls -l` / `os.path.getsize`) and the job log (`elapsed`).
-**14b.3 Anti-Laziness Gate (MUST).** An agent has NO right to skip or weaken any gate (`verify`, `script`, `look`, `check`, `preview`, `motion`) or any model optimisation (`gltfpack`/meshopt/WebP slimming, `N8AO` AO, `VXS.*` hero assets, `VXS.explode`/`ghost`, PBR maps) for speed or convenience, and NEVER writes shallow or unsourced text/en-numbers. If a gate fails, fix the cause and re-run it. Reporting a gate as passed without running and looking at it is a NEVER (§17).
+**14b.3 Anti-Laziness Gate (MUST).** An agent has NO right to skip or weaken any gate (`verify`, `script`, `look`, `check`, `preview`, `motion`) or any model optimisation (`gltfpack`/meshopt/WebP slimming, `N8AO` AO, `VXS.*` hero assets, `VXS.explode`/`ghost`, PBR maps) for speed or convenience, and NEVER writes shallow or unsourced text/en-numbers. If a gate fails, fix the cause and re-run it. Reporting a gate as passed without running and looking at it is a NEVER (§17). **STYLE GATE (§6d, v2.1.1):** skipping the mandatory 99-style choice is laziness too — every project MUST set `META.styleId` to a real slug in `styles/index.json`, record the style + reason in `brief.md §0` and apply the style's palette/light/materials to the scene; `verify`/`check` FAIL without a valid `styleId`.
 **14b.4 60-frames-per-minute (1 frame per second) final review — MUST (v2.1.0; raised from 30/min on the owner's decision 2026-12-26).** BEFORE the video is delivered to the user or sent to Telegram, the agent MUST visually inspect at least **60 frames per minute — 1 frame every second** — of the FINAL `final/<slug>.mp4`, taken at different times across the whole timeline: run `$X final-check $P` (it also runs automatically inside `tools/remote-render/vxr.py get` right after the final mp4 is downloaded) and `read_file` EVERY `qa/final_check_sheet_*.jpg` it writes — each sheet holds **≤ 20 frames in a 5-column × 4-row grid** (a 60 s video = 60 frames = **3 sheets**) and every frame is stamped with its exact time (`mm:ss.s`); individual full-res frames are in `qa/final_check/`. The frame count is fixed by the owner's rule: **`N = max(15, round(duration))`** — one frame per second of video (minimum 15), spread uniformly from 0.5 s to `duration − 0.5 s` (the command also probes the file: duration, 720×1280, video + audio stream, and fails on a broken file). The agent MUST confirm on those frames: **no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame**; any problem → fix, re-render, run `final-check` again. Looking at preview/beat stills, `frames` stills, or fewer frames instead of these sheets is NOT a pass (§14b.3, §17). Report the sheets and frames looked at in §16.4.
 
 ---
@@ -416,6 +424,7 @@ The 2026-12-25 field runs showed agents not naming themselves on the remote rend
 | gate | passes when |
 |---|---|
 | facts | every quote found in sources; every content sentence covered; numbers/quantity words in claims |
+| style (v2.1.1) | `verify`, `check` **STYLE GATE**: `META.styleId` present and one of the 99 slugs in `styles/index.json` (not missing, empty, `default`/`none`); the chosen style's palette/light/materials are applied in the scene (SKILL §6d) and `brief.md §0` records its name/slug + reason; old projects without `styleId` FAIL until one is chosen |
 | page | no JS errors, no CUE MISSING |
 | look | `look` numbers OK and every frame on the sheet scored ≥ 4 (§6b.8) |
 | beats | each content sentence has a beat within −0.35…+0.6 s of its start; no gap > 2.2 s; first story event at 0.5 s (after the cover) |
@@ -473,6 +482,7 @@ L9. **Label layout gate (v2.1.0):** a keyword label must stay attached to an on-
 - NEVER two render commands at once.
 - NEVER call the remote render server without `X-Agent-Name: <real agent name>`; NEVER report a remote render without the measured zip size, mp4 size and render time (v2.0, §14b).
 - NEVER skip a gate or model optimisation for speed or convenience (Anti-Laziness Gate, §14b.3).
+- NEVER leave `META.styleId` missing, empty or `default`/`none`, and NEVER skip the 99-style choice — every video picks ONE style in `styles/index.json`, applies its palette/light and records it in `brief.md §0` (STYLE GATE, v2.1.1, §6d).
 - NEVER deliver a video (to the user or to Telegram) before `$X final-check $P` and `read_file` on EVERY `qa/final_check_sheet_*.jpg` — at least 60 frames per minute = 1 frame/s of the FINAL mp4 looked at (v2.1.0, §14b.4).
 - NEVER load a UI vendor lib the video does not use, NEVER turn UI panels into full-frame slides, NEVER count up a chart number (§6c / §6b.7).
 - NEVER claim quality, sync or a gate you did not run and look at.

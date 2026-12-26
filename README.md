@@ -1,4 +1,4 @@
-# vexora-short (v2.1.0, 2026-12-26)
+# vexora-short (v2.1.1, 2026-12-26)
 
 Short cinematic 3D Instagram videos for **VEXORA** (@vexora_ir_). Read `SKILL.md` first (hard rules + doc map).
 
@@ -30,10 +30,15 @@ lib/      vx_engine.js (timeline, beats, layers) · vx_three.js (renderer, PBR p
 templates/project/  index.html meta.js narration.js story.js   templates/brief.md facts.md
 assets/   brand/ (logo source + processed) · sfx/ (synthesised)
 docs/     00–07
-styles/   99 Lemo-Opuscar visual styles (STYLE.md + README index + index.json, text only; art-direction reference, SKILL §6d) · NOTICE.md (CC BY-NC 4.0)
+styles/   99 Lemo-Opuscar visual styles (STYLE.md + README index + index.json, text only; MUST pick one per video — META.styleId, STYLE GATE, SKILL §6d) · NOTICE.md (CC BY-NC 4.0)
 vendor/   lesson-video/bin/lv.py · world-video/bin/{ingest.py, assets.py}  (copied; the kit needs no sibling toolkit)
 examples/phone_camera/   v1.3 reference project (story.js, brief.md, narration.js, timing.js, prep_textures.py — predates v1.4/v1.5 vx_studio/vx_devices/Scenario; no final mp4 shipped)
 ```
+
+## v2.1.1 (2026-12-26)
+- **STYLE GATE — choosing one of the 99 styles is now MUST (owner decision 2026-12-26, SKILL §6d.0):** `templates/project/meta.js` has `styleId: ''` (one of the 99 slugs in `styles/index.json`) and `templates/brief.md §0` has the mandatory `Style` line (name · slug + why it fits the topic). `vx.py verify` and `vx.py check` FAIL (`STYLE GATE`) when `META.styleId` is missing, empty, `default`/`none`, or not a slug in `styles/index.json` — old projects without `styleId` fail until one is chosen. `SKILL.md §6d`, `§14b.3` (Anti-Laziness), `§15` gate table, `§17`; `docs/05-layout-brand.md`, `docs/00-pipeline.md`, `docs/07-render-qa.md`.
+- **`vx.py styles` readability:** all 99 grouped by the 15 categories with each style's `uses` tags, a filter header (`N of 99 …`), and the MUST reminder (`vx.py style <slug>` → `META.styleId` + `brief.md §0`).
+- **Verified:** `python3 -m py_compile bin/vx.py`; positive (valid slug → PASS) and negative (missing / empty / `default` / `none` / unknown slug → FAIL) STYLE GATE tests through `vx.py verify`, `vx.py check` and `style_gate()`; `vx.py styles` listing/search/filter. `VERSION` = `2.1.1`.
 
 ## v2.1.0 (2026-12-26)
 - **Final review raised to 1 frame per second — `final-check` is now 60 frames per minute** (`SKILL.md §14b.4`, `§15`, `§16.1b`, `§16.4`, `§17`; `docs/07-render-qa.md`, `docs/00-pipeline.md`): `N = max(15, round(duration))` frames uniformly from 0.5 s to duration − 0.5 s; review sheets `qa/final_check_sheet_<n>.jpg` hold **≤ 20 frames in a 5-column × 4-row grid** — a 60 s video = 60 frames = 3 sheets (a 66 s video = 4 sheets: 20+20+20+6). `tools/remote-render/vxr.py get` still runs it automatically after the final mp4 download.

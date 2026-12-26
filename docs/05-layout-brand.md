@@ -43,10 +43,23 @@ file has a white background; keeps existing alpha and removes specks/fringes oth
   coming words 82 % white. Vazirmatn 800, 31 px, 7 px dark stroke (paint-order) + shadow + bottom scrim → readable on any background.
 - Progress bar 540 px, fills right→left (RTL), glowing head; fades out in the outro. Subtitles stay on top of everything, also in the outro.
 
+## Visual style — MUST pick ONE of the 99 Opuscar styles (SKILL §6d, v2.1.1)
+Every project sets `META.styleId: '<slug>'` (one of the 99 slugs in `styles/index.json`) and writes the same style + reason in the `brief.md §0`
+`- Style:` line. `vx.py verify` and `vx.py check` run the **STYLE GATE** and FAIL when `styleId` is missing, empty, `default`/`none`, or not
+in `styles/index.json` (`vx.py styles` lists all 99 by the 15 categories with `uses`; `vx.py style <slug>` prints its `STYLE.md`).
+How the chosen style shows up in this file's layers (VEXORA rules always override — SKILL §6d.1):
+- **Palette:** `META.accent[0..3]` + `META.subHi` follow the style's colour logic (neutral ground + one accent reserved for what matters);
+  the VEXORA logo keeps its brand cyan/violet and Persian text contrast stays ≥ 4.5:1 (white/light ink on dark ground).
+- **Background blobs:** the same 4 `META.accent` stops; strength stays ≈ .06–.08 linear (higher = lavender haze; HAZE gate).
+- **Light & materials:** station key/rim/env intensity, emissive accents, bloom threshold and PBR roughness/transmission follow the
+  STYLE.md colour/lighting/material notes; keep the strip-light studio for glass/metal (SKILL §6d.4).
+- **Cover / brand / subtitles / outro:** unchanged — the style never recolours the VEXORA logo or replaces Vazirmatn.
+
 ## Background
 Inside the 3D scene (so bloom/transmission see it): black base + 4 accent blobs (palette = `META.accent`) whose centres, radii and
 strength wander on seeded smooth noise; vignette; ±1.5/255 dither against banding. Strength ≈ .06–.08 linear (ACES lifts it; higher = lavender haze).
 Pick accents per topic: optics/tech = cyan + violet + sun-amber; space = violet + deep blue; medicine = teal + aqua; nature = green + gold.
+The chosen Opuscar style (§6d) overrides this topic palette's logic — keep the brand colours only where §6d.1 fixes them.
 
 ## End sequence (from OUTRO0 = CTA sentence − .3 s, ≥ 3.6 s)
 0–0.95 s emblem flies from the top along an arc to the centre (×3.7), the 3D world blurs and dims; 0.9 s ring burst (3 rings) +
