@@ -33,6 +33,10 @@ Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
                                  + HAZE GATE (milky / washed-out frames) + LOGO-ZONE GATE (scene intruding in the brand box)
   cover <proj>                   frame 0 (the 15-frame cover) → final/<slug>_cover.jpg (720×1280, JPEG q95) — also run by deliver
   frames <proj> t [t ...]        frames extracted from the FINAL mp4 → qa/final_<t>.png (+ contact sheet)
+  final-check <proj> [--video f] 30-FRAMES-PER-MINUTE FINAL REVIEW (MUST before delivery, v2.0.1): probes final/<slug>.mp4 (health,
+                                 720×1280, audio+video, duration), extracts max(15, round(duration/60*30)) frames uniformly 0.5 s → duration−0.5 s,
+                                 stamps each with its exact time (mm:ss.s) → qa/final_check/f_*.jpg + qa/final_check_sheet_1.jpg, _2.jpg …
+                                 (≤ 15 frames per 5-column sheet) — read_file EVERY sheet and look at every frame
   deliver <proj>                 final/<slug>_cover.jpg + final/<slug>_narration.txt + final/CREDITS.md + summary
   pack <out.zip> [--lite]        zip the kit (no frames / segments / caches; example keeps src, brief, facts, final mp4 optional);
                                  --lite: whole kit except examples/*, plus the example's text files only
@@ -64,6 +68,9 @@ HAZE_MEAN, HAZE_STD, HAZE_RUN = 130.0, 24.0, 0.6
 # Limit: thin rods/beams (< ~20–30 % of the zone) do not reach FAIL; they show up in the WARN list → look at those frames.
 ZONE = (180, 165, 540, 250); LOGO_BOX = (233, 168, 469, 236)
 ZONE_BRIGHT, ZONE_DIFF, ZONE_FAIL, ZONE_WARN, ZONE_RUN = 170, 60, 0.30, 0.20, 0.6
+# FINAL-CHECK (v2.0.1, §14b.4 / §16.1b): owner's rule — before delivery the agent MUST look at max(15, round(duration/60*30)) frames
+# of the FINAL mp4 = 30 frames per minute, uniformly from 0.5 s to duration − 0.5 s, in review sheets of ≤ 15 frames (5 columns).
+FINAL_CHECK_PER_MIN, FINAL_CHECK_MIN, FINAL_CHECK_SHEET_MAX = 30, 15, 15
 TTS_CHAIN = ['gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts']        # user decision; gemini-3.1-flash-tts-preview via --model
 MALE = lv.MALE_VOICES
 sh, dur = lv.sh, lv.dur
@@ -1112,6 +1119,116 @@ def cmd_frames(d, ts):
         sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-vf', 'format=yuvj444p', '-update', '1', fn]); out.append(fn)
     sheet(out, f'{d}/qa/final_sheet.png', cols=min(5, len(out)), w=240); return out
 
+# ---------------------------------------------------------------- final-check (v2.0.1): 30 frames per minute of the FINAL mp4 — MUST before delivery
+def _fmt_t(t):
+    t = round(float(t), 1); m = int(t // 60)
+    return f'{m:02d}:{t - 60 * m:04.1f}'
+def final_check_count(duration):
+    """Owner's rule (SKILL §14b.4 / §16.1b): max(15, round(duration / 60 * 30)) — 30 frames per minute of video."""
+    return max(FINAL_CHECK_MIN, int(math.floor(duration / 60.0 * FINAL_CHECK_PER_MIN + 0.5)))
+def final_check_times(duration, n):
+    """n times spread uniformly from 0.5 s to duration − 0.5 s (never the cover frame 0, never the last frame)."""
+    a, b = 0.5, max(0.5, duration - 0.5)
+    ts = [round(a + (b - a) * i / (n - 1), 2) for i in range(n)] if n > 1 else [round(a, 2)]
+    out = []
+    for t in ts:
+        if not out or t - out[-1] >= 0.05: out.append(t)
+    return out
+def _fc_font(sz):
+    from PIL import ImageFont
+    for p in ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+              'C:/Windows/Fonts/arialbd.ttf', '/System/Library/Fonts/Supplemental/Arial Bold.ttf']:
+        if os.path.exists(p):
+            try: return ImageFont.truetype(p, sz)
+            except Exception: pass
+    try: return ImageFont.load_default(size=sz)
+    except Exception: return ImageFont.load_default()
+def probe_final(video):
+    """ffprobe the final mp4: healthy file = duration > 0, 720×1280 video stream + audio stream."""
+    if not video or not os.path.exists(video): raise SystemExit(f'FINAL-CHECK PROBLEMS: video not found: {video or d + "/final/*.mp4"}')
+    if os.path.getsize(video) < 10000: raise SystemExit(f'FINAL-CHECK PROBLEMS: file too small / empty: {video}')
+    try: pr = json.loads(sh(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', video]))
+    except SystemExit: raise SystemExit(f'FINAL-CHECK PROBLEMS: ffprobe cannot read {video} (broken or truncated file)')
+    v = [s for s in pr.get('streams', []) if s.get('codec_type') == 'video']
+    a = [s for s in pr.get('streams', []) if s.get('codec_type') == 'audio']
+    bad = []
+    if not v: bad.append('no video stream')
+    if not a: bad.append('no audio stream')
+    if v and (int(v[0].get('width') or 0), int(v[0].get('height') or 0)) != (W, H): bad.append(f"size {v[0].get('width')}x{v[0].get('height')} ≠ {W}x{H}")
+    try: D = float(pr['format']['duration'])
+    except Exception: D = 0.0
+    if D <= 0: bad.append('no duration')
+    if bad: raise SystemExit('FINAL-CHECK PROBLEMS: ' + ', '.join(bad) + f' ({video})')
+    return {'duration': D, 'width': int(v[0]['width']), 'height': int(v[0]['height']), 'vcodec': v[0].get('codec_name'), 'pix_fmt': v[0].get('pix_fmt'),
+            'fps': v[0].get('r_frame_rate'), 'acodec': a[0].get('codec_name'), 'mb': os.path.getsize(video) / 1e6}
+def run_final_check(d, video=None):
+    """30-frames-per-minute review of the FINAL mp4: max(15, round(duration/60*30)) frames, uniformly 0.5 s → duration−0.5 s,
+    each stamped with its exact time → qa/final_check/f_*.jpg + review sheets qa/final_check_sheet_<n>.jpg (≤ 15 frames each, 5 columns)."""
+    from PIL import Image, ImageDraw
+    try: s = slug(d)
+    except Exception: s = None          # node missing / no meta.js: fall through to the single final/*.mp4
+    video = video or (f'{d}/final/{s}.mp4' if s else None)
+    if not video or not os.path.exists(video):
+        cand = sorted(glob.glob(f'{d}/final/*.mp4'))
+        if len(cand) == 1: video = cand[0]
+    info = probe_final(video); D = info['duration']
+    n = final_check_count(D); ts = final_check_times(D, n)
+    qa = f'{d}/qa'; fdir = f'{qa}/final_check'; os.makedirs(fdir, exist_ok=True)
+    for old in glob.glob(f'{qa}/final_check_sheet_*.jpg') + glob.glob(f'{fdir}/f_*.jpg'): os.remove(old)
+    fnt = _fc_font(36); fnt_bar = _fc_font(24); fnt_head = _fc_font(26)
+    files = []
+    for i, t in enumerate(ts):
+        fn = f'{fdir}/f_{i + 1:02d}_{t:07.2f}.jpg'; ok = False
+        for tt in (t, max(0.0, t - 0.4), max(0.0, t - 1.0)):
+            r = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(tt), '-i', video, '-frames:v', '1', '-q:v', '2', '-update', '1', fn], capture_output=True, text=True)
+            if r.returncode == 0 and os.path.exists(fn) and os.path.getsize(fn) > 1000: ok = True; break
+        if not ok: raise SystemExit(f'FINAL-CHECK: frame extraction failed at {_fmt_t(t)} ({video})')
+        im = Image.open(fn).convert('RGB'); dr = ImageDraw.Draw(im, 'RGBA'); lab = _fmt_t(t)
+        bb = dr.textbbox((0, 0), lab, font=fnt); bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+        dr.rectangle((0, 0, bw + 22, bh + 18), fill=(0, 0, 0, 195)); dr.text((11, 9), lab, font=fnt, fill=(255, 255, 255, 255))
+        im.save(fn, quality=92); files.append((t, fn))
+    N = len(files)
+    # frozen-pair hint: mean |Δ|/255 of the content box (y 250–880) between consecutive review frames (~2 s apart)
+    import numpy as np
+    prev = None; prev_t = None; diffs = []
+    y0, y1 = int(BOX[0] * 160), int(BOX[1] * 160)
+    for (t, fn) in files:
+        g = np.asarray(Image.open(fn).convert('L').resize((90, 160)), float)[y0:y1]
+        if prev is not None: diffs.append((float(np.mean(np.abs(g - prev))), prev_t, t))
+        prev = g; prev_t = t
+    # sheets: 1 sheet if ≤ 15 frames; 2 sheets up to 40 frames (one or two read_file calls for 30+ frames); 15 per sheet beyond
+    if N <= FINAL_CHECK_SHEET_MAX: sizes = [N]
+    elif N <= 2 * FINAL_CHECK_SHEET_MAX + 10: h = math.ceil(N / 2); sizes = [h, N - h]
+    else: sizes = [FINAL_CHECK_SHEET_MAX] * (N // FINAL_CHECK_SHEET_MAX) + ([N % FINAL_CHECK_SHEET_MAX] if N % FINAL_CHECK_SHEET_MAX else [])
+    tw, th, bar, head, cols = 360, round(360 * H / W), 34, 50, 5
+    sheets, k = [], 0
+    for si, cnt in enumerate(sizes):
+        chunk = files[k:k + cnt]; k += cnt
+        c = min(cols, len(chunk)); rows = math.ceil(len(chunk) / c)
+        cv = Image.new('RGB', (c * tw, head + rows * (th + bar)), (16, 16, 20)); dr = ImageDraw.Draw(cv)
+        dr.text((10, 12), f'FINAL-CHECK sheet {si + 1}/{len(sizes)} — {os.path.basename(video)} — {D:.2f} s — {N} frames ({FINAL_CHECK_PER_MIN}/min) — '
+                         f'#{k - len(chunk) + 1}–#{k} · {_fmt_t(chunk[0][0])} → {_fmt_t(chunk[-1][0])}', font=fnt_head, fill=(235, 235, 240))
+        for j, (t, fn) in enumerate(chunk):
+            x, y = (j % c) * tw, head + (j // c) * (th + bar)
+            im = Image.open(fn).convert('RGB').resize((tw, th), Image.LANCZOS)
+            cv.paste(im, (x, y + bar)); dr.rectangle((x, y, x + tw, y + bar), fill=(30, 32, 40))
+            dr.text((x + 8, y + 5), f'#{k - len(chunk) + 1 + j}  {_fmt_t(t)}', font=fnt_bar, fill=(255, 255, 255))
+        out = f'{qa}/final_check_sheet_{si + 1}.jpg'; cv.save(out, quality=90, subsampling=0); sheets.append((out, k - len(chunk) + 1, k, chunk[0][0], chunk[-1][0]))
+    print(f"FINAL-CHECK {video}: {D:.2f} s · {info['width']}x{info['height']} {info['vcodec']} {info['pix_fmt']} {info['fps']} · audio {info['acodec']} · {info['mb']:.1f} MB")
+    print(f'FINAL-CHECK frames: max({FINAL_CHECK_MIN}, round({D:.2f}/60*{FINAL_CHECK_PER_MIN})) = {N} frames, uniformly {_fmt_t(ts[0])} → {_fmt_t(ts[-1])} (every {(ts[-1] - ts[0]) / max(1, N - 1):.2f} s)')
+    if diffs:
+        worst = sorted(diffs)[0]
+        print('FINAL-CHECK adjacent-frame change (content box, mean |Δ|/255): min %.2f at %s → %s; median %.2f%s' % (
+            worst[0], _fmt_t(worst[1]), _fmt_t(worst[2]), float(np.median([x[0] for x in diffs])),
+            '  ← POSSIBLE FROZEN/STATIC — look at those frames' if worst[0] < 1.2 else ''))
+    print(f'FINAL-CHECK SHEETS ({len(sheets)}) — read_file EVERY sheet and look at every frame:')
+    for out, a, b, t0, t1 in sheets: print(f'  {out}   #{a}–#{b} · {_fmt_t(t0)} → {_fmt_t(t1)}')
+    print(f'  full-res frames: {fdir}/f_*.jpg')
+    print('FINAL-CHECK OK — MUST look at every frame before delivering (no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame; SKILL §14b.4 / §16.1b)')
+    return True
+def cmd_final_check(d, video=None):
+    return run_final_check(d, video)
+
 # ---------------------------------------------------------------- credits / deliver
 def credits(d):
     lines = ['# Credits — ' + slug(d), '']
@@ -1280,6 +1397,7 @@ if __name__ == '__main__':
     elif c == 'assemble': cmd_assemble(d)
     elif c == 'motion': sys.exit(0 if cmd_motion(d, opt('--video')) else 2)
     elif c == 'frames': cmd_frames(d, pos)
+    elif c == 'final-check': sys.exit(0 if cmd_final_check(d, opt('--video')) else 2)
     elif c == 'deliver': cmd_deliver(d)
     elif c == 'cover': cmd_cover(d)
     else: print(__doc__); sys.exit(1)

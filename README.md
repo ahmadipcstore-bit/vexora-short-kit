@@ -1,4 +1,4 @@
-# vexora-short (v2.0.0, 2026-12-26)
+# vexora-short (v2.0.1, 2026-12-26)
 
 Short cinematic 3D Instagram videos for **VEXORA** (@vexora_ir_). Read `SKILL.md` first (hard rules + doc map).
 
@@ -16,6 +16,7 @@ python3 $VX mix work/my_topic
 python3 $VX chunk work/my_topic     # repeat until FRAMES DONE
 python3 $VX encode work/my_topic    # repeat until ENCODE DONE
 python3 $VX assemble work/my_topic ; python3 $VX motion work/my_topic ; python3 $VX frames work/my_topic 1 20 40 60
+python3 $VX final-check work/my_topic   # MUST before delivery: 30 frames/min review sheets → read_file EVERY qa/final_check_sheet_*.jpg
 python3 $VX deliver work/my_topic
 ```
 
@@ -33,6 +34,11 @@ styles/   99 Lemo-Opuscar visual styles (STYLE.md + README index + index.json, t
 vendor/   lesson-video/bin/lv.py · world-video/bin/{ingest.py, assets.py}  (copied; the kit needs no sibling toolkit)
 examples/phone_camera/   v1.3 reference project (story.js, brief.md, narration.js, timing.js, prep_textures.py — predates v1.4/v1.5 vx_studio/vx_devices/Scenario; no final mp4 shipped)
 ```
+
+## v2.0.1 (2026-12-26)
+- **30-frames-per-minute final review — MUST before delivery** (`SKILL.md §14b.4`, `§15`, `§16.1b`, `§16.4`, `§17`; `docs/07-render-qa.md`, `docs/00-pipeline.md`): before a video goes to the user or Telegram, the agent runs `vx.py final-check <proj>` and looks at every frame of `qa/final_check_sheet_*.jpg` — `max(15, round(duration/60×30))` frames uniformly from 0.5 s to duration − 0.5 s, each stamped with its exact time.
+- **CLI:** new `vx.py final-check <proj> [--video f]` — probes `final/<slug>.mp4` (duration, 720×1280, video + audio, broken-file check), extracts the frames from the final MP4, writes `qa/final_check/f_*.jpg` + `qa/final_check_sheet_<n>.jpg` (≤ 15 frames per 5-column sheet, 1–2 sheets for a 30–80 s video) and flags possible frozen stretches.
+- **`tools/remote-render/vxr.py get`:** after downloading a `final/<slug>.mp4` it automatically runs `vx.py final-check` on that project, prints the sheet paths and reminds the agent to `read_file` every sheet before sending the video to Telegram.
 
 ## v2.0.0 (2026-12-26)
 - **Scenario standard v2** (`docs/01-questions-and-script.md`, `SKILL.md §4`/`§4b`): expert technology tone, semantic-beat units instead of the old 8–17-word rule, 10 depth questions, causal chain «ورودی ← سازوکار ← گلوگاه ← پیامد», anti-cliché rules, 1:1 `NARR[i]` ↔ `V<i>`, Persian-only narration for TTS, full calibration sample, 15-item acceptance checklist.

@@ -8,12 +8,16 @@
   vxr.py get <slug> <remote_path> <local_path>
   vxr.py ls <slug> [dir]
 
+After `get` downloads a final mp4 (…/final/<slug>.mp4) it AUTOMATICALLY runs the 30-frames-per-minute final review
+(`bin/vx.py final-check <proj>` → qa/final_check_sheet_*.jpg) and prints the sheet paths (SKILL §14b.4, v2.0.1):
+read_file EVERY sheet and look at every frame BEFORE sending the video to Telegram / the user.
+
 Every request MUST identify the agent (SKILL §14b.1, v2.0):
   pass `--agent <AgentName>` anywhere in the command line, or set env VX_AGENT_NAME.
   The real agent name (e.g. Pick, Muse, hark1) is sent as the `X-Agent-Name` header
   and in the /run payload; an empty name or the placeholder `Agent` is refused.
 """
-import sys, os, json, time, io, zipfile, urllib.request, urllib.error
+import sys, os, json, time, io, glob, zipfile, subprocess, urllib.request, urllib.error
 D = os.path.dirname(os.path.abspath(__file__))
 TOKEN = open(f'{D}/token').read().strip()
 AGENT = (os.environ.get('VX_AGENT_NAME') or '').strip()
@@ -22,6 +26,25 @@ AGENT = (os.environ.get('VX_AGENT_NAME') or '').strip()
 def set_agent(name):
     global AGENT
     AGENT = (name or '').strip()
+
+
+def final_check(local_path):
+    """v2.0.1 (SKILL §14b.4 / §16.1b): right after a successful download of final/<slug>.mp4, run the 30-frames-per-minute review
+    of bin/vx.py final-check on that project and print the qa/final_check_sheet_*.jpg paths + the MUST-read reminder."""
+    p = os.path.abspath(local_path)
+    if not p.lower().endswith('.mp4') or os.path.basename(os.path.dirname(p)) != 'final': return
+    proj = os.path.dirname(os.path.dirname(p)); kit = os.path.dirname(os.path.dirname(D)); vx = os.path.join(kit, 'bin', 'vx.py')
+    print('FINAL-CHECK: final mp4 downloaded — running 30 frames/min review (vx.py final-check) …', flush=True)
+    try:
+        rc = subprocess.run([sys.executable, vx, 'final-check', proj]).returncode
+    except Exception as e:
+        rc = 1; print('FINAL-CHECK could not run:', repr(e))
+    sheets = sorted(glob.glob(os.path.join(proj, 'qa', 'final_check_sheet_*.jpg')))
+    for s in sheets: print('FINAL-CHECK SHEET:', s)
+    if rc == 0:
+        print('MUST (v2.0.1, SKILL §14b.4 / §16.1b): read_file EVERY sheet above and look at every frame of the FINAL mp4 BEFORE sending it to Telegram / the user — no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame.')
+    else:
+        print('FINAL-CHECK FAILED (rc=%d) — do NOT deliver this video until it passes.' % rc)
 
 
 def check_agent():
@@ -97,6 +120,7 @@ def main(a):
         b = req('GET', f'/file?proj={a[1]}&path={urllib.request.quote(a[2])}', raw=True, timeout=600)
         if isinstance(b, dict): print(b); return
         os.makedirs(os.path.dirname(os.path.abspath(a[3])), exist_ok=True); open(a[3], 'wb').write(b); print('got', a[3], len(b))
+        final_check(a[3])
 
 
 if __name__ == '__main__':

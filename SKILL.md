@@ -1,11 +1,11 @@
 ---
 name: vexora-short
-description: (v2.0, 2026-12-26) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
+description: (v2.0.1, 2026-12-26) STRICT production spec for short (≈30 s – 3 min), standalone, cinematic semi-realistic 3D Instagram Reels for the page VEXORA (@vexora_ir_, «VEXORA | فراتر از دنیای امروز»: tech, AI, science, facts, news) from ANY input (text, URL, PDF, HTML, bare topic). 720×1280 · 30 fps · H.264 CRF 24 + AAC. Agent writes the Persian script itself (hook first), facts only from the content / fetched sources, Gemini TTS Fenrir, CC0 music ducked + SFX, living VEXORA logo, word-synced subtitles, logo-burst CTA ending. Every rule below is a MUST unless it says otherwise.
 ---
 
 # VEXORA SHORT-VIDEO STUDIO — STRICT SPEC
 
-> Version: **2.0.0** (2026-12-26) — details in `CHANGELOG.md`.
+> Version: **2.0.1** (2026-12-26) — details in `CHANGELOG.md`.
 > Language of this file: **MUST** = mandatory, a video that breaks it is not delivered. **NEVER** = forbidden. **SHOULD** = default, deviate only with a written reason in `brief.md`.
 > These rules are the owner's decisions (علی احمدی, 2026-12-23). An agent NEVER relaxes, "simplifies" or reinterprets them. When a rule and convenience conflict, the rule wins. When two rules conflict, the higher-numbered section loses to the lower-numbered one.
 
@@ -400,13 +400,14 @@ right column x > 636, y > 640: like/comment/share buttons → no labels, chips o
 14.6 FLICKER GLITCH → delete those frames + segment, re-render.
 14.7 Measured speeds: on 2-core CPU SwiftShader ≈ 2.5–4 s/frame/worker (75 s video ≈ 1.5–2 h — warn user first). On the local **RTX 4070 GPU node** (`VX_GPU=1`, `VX_ANGLE=d3d11`, `VX_SS=1.5`, `VX_FAST_SS=1`, `VX_NVENC=0`, `--workers 6`), full 1.5× supersampled videos render at **~44–73 fps** (~1 min total for a 60–70 s video). Do NOT dumb down geometry, shadows, PBR maps, or shaders when rendering on the GPU node — keep visual quality high while respecting `VRAM` (~6.5 GB peak at 6 workers on 8 GB) and all QA gates.
 
-## 14b. Remote render on the owner's GPU node — MUST (v2.0)
+## 14b. Remote render on the owner's GPU node — MUST (v2.0; 14b.4 added v2.0.1)
 
-The 2026-12-25 field runs showed agents not naming themselves on the remote render server, not reporting file sizes and becoming lazy. These three rules are **MUST** (owner decision, 2026-12-26) and apply to every remote render (Pinggy session URL + token; the server queues requests FIFO and logs by agent name).
+The 2026-12-25 field runs showed agents not naming themselves on the remote render server, not reporting file sizes, becoming lazy, and delivering videos nobody had looked at frame by frame. These rules are **MUST** (owner decision, 2026-12-26) and apply to every remote render (Pinggy session URL + token; the server queues requests FIFO and logs by agent name) and to every delivery.
 
 **14b.1 Agent identity (MUST).** EVERY request to the remote render server — `/ping`, `/upload`, `/run`, `/job`, `/redo`, `/file` — MUST send the header `X-Agent-Name: <AgentName>` with the agent's REAL name (e.g. `Pick`, `Muse`, `hark1` …) — NEVER empty, NEVER the placeholder `Agent`. The same name MUST also be stated in the work report and status message: `agent: <AgentName>`. The bundled client reads it from `--agent <Name>` / env `VX_AGENT_NAME` and refuses to run without it (`tools/remote-render/vxr.py`); a hand-written client sets the same header on every request and puts `"agent": "<AgentName>"` in the `/run` payload.
 **14b.2 Slim the zip + report exact sizes (MUST).** BEFORE uploading the render zip: delete temporary/intermediate raw audio files, duplicate `.glb` files (when the bundled `.glb.js` exists), and QA/python caches (`qa/`, `__pycache__/`, `*.pyc`, `out/`), so the zip is as small as it should be (§14.3; `vxr.py upload` already skips `out/`, `qa/` and `final/*.mp4`). The agent MUST MEASURE and state in the final report AND the live status message: the exact uploaded zip size (in MB), the exact final `mp4` size (in MB), and the render duration (start → frames/encode/assemble done). No guessed numbers — read them from the file (`ls -l` / `os.path.getsize`) and the job log (`elapsed`).
 **14b.3 Anti-Laziness Gate (MUST).** An agent has NO right to skip or weaken any gate (`verify`, `script`, `look`, `check`, `preview`, `motion`) or any model optimisation (`gltfpack`/meshopt/WebP slimming, `N8AO` AO, `VXS.*` hero assets, `VXS.explode`/`ghost`, PBR maps) for speed or convenience, and NEVER writes shallow or unsourced text/en-numbers. If a gate fails, fix the cause and re-run it. Reporting a gate as passed without running and looking at it is a NEVER (§17).
+**14b.4 30-frames-per-minute final review — MUST (v2.0.1).** BEFORE the video is delivered to the user or sent to Telegram, the agent MUST visually inspect at least **30 frames per minute** of the FINAL `final/<slug>.mp4`, taken at different times across the whole timeline: run `$X final-check $P` (it also runs automatically inside `tools/remote-render/vxr.py get` right after the final mp4 is downloaded) and `read_file` EVERY `qa/final_check_sheet_*.jpg` it writes — each sheet holds ≤ 15 frames in a 5-column grid and every frame is stamped with its exact time (`mm:ss.s`); individual full-res frames are in `qa/final_check/`. The frame count is fixed by the owner's rule: **`N = max(15, round(duration / 60 × 30))`** — exactly 30 frames per minute of video, spread uniformly from 0.5 s to `duration − 0.5 s` (the command also probes the file: duration, 720×1280, video + audio stream, and fails on a broken file). The agent MUST confirm on those frames: **no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame**; any problem → fix, re-render, run `final-check` again. Looking at preview/beat stills, `frames` stills, or fewer frames instead of these sheets is NOT a pass (§14b.3, §17). Report the sheets and frames looked at in §16.4.
 
 ---
 
@@ -425,8 +426,9 @@ The 2026-12-25 field runs showed agents not naming themselves on the remote rend
 | flicker | no black/white glitch frames |
 | sync | voice onset within 0.4 s of first aligned word; page total = audio total |
 | format | 720×1280 h264 yuv420p 30 fps, AAC, correct duration, audio not shifted |
+| final review (post) | `final-check` + `read_file` every `qa/final_check_sheet_*.jpg` | ≥ 30 frames per minute of the FINAL mp4 (`max(15, round(duration/60×30))` frames, 0.5 s → duration − 0.5 s) looked at; no black bars, cropped frame, unreadable text, incomplete model, frozen frame (§14b.4) |
 
-**Visual review (MUST, by looking with read_file):** every beat still, preview contact sheets, full-res stills of every label, ≥ 15 frames from the FINAL mp4. Check: labels readable and clear of objects, Persian shaping + ZWNJ correct, nothing under Instagram UI, brand clear of the scene, no milky/washed-out close-ups, no black/white frames, meaningful surfaces facing camera, transitions read as motivated dives, outro complete.
+**Visual review (MUST, by looking with read_file):** every beat still, preview contact sheets, full-res stills of every label, and **≥ 30 frames per minute from the FINAL mp4 — `$X final-check $P` → look at every `qa/final_check_sheet_*.jpg` (§14b.4)**. Check: labels readable and clear of objects, Persian shaping + ZWNJ correct, nothing under Instagram UI, brand clear of the scene, no milky/washed-out close-ups, no black/white frames, meaningful surfaces facing camera, transitions read as motivated dives, outro complete.
 
 ---
 
@@ -447,11 +449,12 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 ## 16. Deliverables
 
 16.1 `final/<slug>.mp4`.
+16.1b **Final review — MUST (v2.0.1):** BEFORE delivering the video (to the user or to Telegram), run `$X final-check $P` and `read_file` EVERY `qa/final_check_sheet_*.jpg` — at least 30 frames per minute of the final mp4 (`max(15, round(duration/60×30))` frames from 0.5 s to duration − 0.5 s) — and confirm: no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame (§14b.4). Only after that send `final/<slug>.mp4`.
 16.2 The full narration as ONE plain text block (in the chat message, and `final/<slug>_narration.txt`). Do **NOT** send `final/<slug>_cover.jpg` to the user unless explicitly requested.
 16.2b Instagram caption in its own separate plain-text bubble/message with **no extra intro or outro text** (ready to copy). Its **first line MUST be very short** (short topic title + 1 emoji) so it does not cover the Reels video view.
 16.2c YouTube Shorts caption/title (**maximum 100 characters**) in its own separate plain-text bubble/message with **no extra intro or outro text** (ready to copy).
 16.3 `final/CREDITS.md`: models, HDRI, photos, music + licence, voice model + voice, font, engine, SFX, fact sources.
-16.4 Report honestly: agent name (`agent: <AgentName>`, §14b.1), uploaded zip size in MB, final mp4 size in MB, render duration (§14b.2), TTS model actually used, music source/licence, duration, which gates passed, which frames were looked at, and what was NOT verified (e.g. nobody listened to the audio).
+16.4 Report honestly: agent name (`agent: <AgentName>`, §14b.1), uploaded zip size in MB, final mp4 size in MB, render duration (§14b.2), TTS model actually used, music source/licence, duration, which gates passed, which frames were looked at (**including the `qa/final_check_sheet_*.jpg` sheets of the 30-frames-per-minute final review, §14b.4**), and what was NOT verified (e.g. nobody listened to the audio).
 
 ---
 
@@ -469,6 +472,7 @@ L8. **Render budget:** render ≈ 55–60 % of total time on CPU (91 s video ≈
 - NEVER two render commands at once.
 - NEVER call the remote render server without `X-Agent-Name: <real agent name>`; NEVER report a remote render without the measured zip size, mp4 size and render time (v2.0, §14b).
 - NEVER skip a gate or model optimisation for speed or convenience (Anti-Laziness Gate, §14b.3).
+- NEVER deliver a video (to the user or to Telegram) before `$X final-check $P` and `read_file` on EVERY `qa/final_check_sheet_*.jpg` — at least 30 frames per minute of the FINAL mp4 looked at (v2.0.1, §14b.4).
 - NEVER load a UI vendor lib the video does not use, NEVER turn UI panels into full-frame slides, NEVER count up a chart number (§6c / §6b.7).
 - NEVER claim quality, sync or a gate you did not run and look at.
 - NEVER build files before the owner says start for the current topic.

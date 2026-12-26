@@ -70,10 +70,12 @@ $X encode $P --budget 100         # repeat until ENCODE DONE (300-frame segments
 $X assemble $P                    # concat + AAC 128k; format, duration and audio-offset gates
 $X motion $P                      # POST-RENDER MOTION + FLICKER + HAZE + LOGO-ZONE gates on the mp4
 $X frames $P 0.2 5.3 20 40 60 72  # frames from the FINAL file → qa/final_sheet.png → LOOK
+$X final-check $P                 # MUST (v2.0.1): 30 frames/min of the FINAL mp4 → qa/final_check_sheet_*.jpg → read_file EVERY sheet and look at every frame
 ```
 Measured (phone_camera, 2-core ARM sandbox, SwiftShader): 3D frame ≈ 3–3.7 s per worker incl. MSAA ×4 + bloom + transmission;
 2 workers ≈ 40–56 frames per 100-s call → 74.6 s video (2238 frames) ≈ 45 calls ≈ 75–80 min of rendering.
 
 ## Stage 9 — Deliver
+**MUST before delivery (v2.0.1, SKILL §14b.4 / §16.1b):** `$X final-check $P` → `read_file` EVERY `qa/final_check_sheet_*.jpg` (≥ 30 frames per minute of the final mp4: no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame). `vxr.py get` runs it automatically after the final mp4 download.
 `$X deliver $P` → `final/<slug>.mp4`, `final/<slug>_cover.jpg` (frame 0, q95), `final/<slug>_narration.txt`, `final/CREDITS.md`.
 Send the mp4, the narration as ONE plain text block, and the credits (per `SKILL.md §16.2`, do **NOT** send `final/<slug>_cover.jpg` unless explicitly requested). Say honestly what was checked and what was not.
