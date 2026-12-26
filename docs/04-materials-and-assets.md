@@ -25,6 +25,7 @@ subtle bloom only on emissive light (rays, data pulses, glows). Every object has
 | dye(c) | colour filters | R #e0242e G #1fbf4a B #2a5cff | transmission .55, attenuation colour |
 | emissive(c,i) | LEDs, glows (MeshStandard) | — | emissiveIntensity > 1 → bloom |
 
+**Lighting field notes (benchmark, v2.1.0):** the kit's `VXS.studio` / `VX3.world` recipe matches current web-product-lighting advice — let the **environment map** (PMREM `RoomEnvironment` or a CC0 HDRI) do the illumination, keep **one directional key** mostly to ground the object with a shadow, use **ACES filmic tone mapping**, keep PBR roughness in the **0.15–0.6** band (with roughness maps), and add a soft **contact shadow** under floating objects; stacking extra point lights makes metals look like plastic and costs per-pixel time (sources: dubralex.com/blog/lighting-3d-products-for-the-web; vavist.com/guides/three-js-lighting-product-viewer; niallarnfield.com/hdri-lighting). No change to existing projects — this is the same recipe `VXS.studio`/`VXS.floor` already implement (v1.4+).
 Add per-object detail before reaching for a new primitive: bevels (`slab`, `rbox`), rings/lips (torus), markings (canvas texture),
 roughness noise (`tex.noise`), instanced small parts (pads, capacitors), contact shadows.
 
@@ -56,7 +57,7 @@ the SoC, battery and flex cables are in `notShown` with reason "inside the housi
 |---|---|---|
 | HDRI lighting | `vx.py hdri $P studio_small_09` | Poly Haven, CC0 (studio_small_09 used in the example) |
 | real photo | `vx.py photo $P polyhaven:lakeside_sunrise --crop …` | Poly Haven tonemapped HDRI JPG, CC0 (crop → 4:3 photo) |
-| models | `vx.py model $P "<query>"` / `polyhaven:<id>` | Poly Haven (CC0); also NASA, Khronos samples (see vendor world-video docs/10) |
+| models | `vx.py model $P "<query>"` / `polyhaven:<id>` | Poly Haven (CC0); also NASA, Khronos, Sketchfab (token), Poly Pizza (key), Smithsonian (key via `SI_API_KEY`) — listed by `vendor/world-video/bin/assets.py search "<query>"` |
 | textures | vendor `assets.py texture` | Poly Haven CC0 |
 | music | `vx.py music $P oga:<slug>` | OpenGameArt — accepted ONLY if the licence field on the page says CC0 |
 | diegetic UI libs (opt-in) | `vx.py ui $P aug echarts rtl hljs` | augmented-ui (BSD-2), ECharts (Apache-2.0), Tabler (MIT), highlight.js (BSD-3) — see `SKILL.md §6c` |

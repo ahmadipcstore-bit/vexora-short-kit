@@ -53,7 +53,7 @@ GATE: `ALIGN OK` (ratio ≥ .6) and no “style prompt” / leading junk left (a
 
 ## Stage 7 — QA before render (docs/07)
 ```
-$X check $P          # JS errors, CUE MISSING, COVER GATE, BEAT GATE, CAMERA GATE, LABEL clamp + size, SAFE ZONES, subtitle fit → CHECK OK
+$X check $P          # JS errors, CUE MISSING, COVER GATE, BEAT GATE, CAMERA GATE, LABEL GATE (whole-life clamp + anchor on screen + size, label×label / HUD / subtitle / cover / button-column overlap, busy-background WARN), SAFE ZONES, subtitle fit → CHECK OK
 $X beatstills $P     # still at every beat (+0.45 s), contact sheets qa/beats_sheet_*.png → LOOK at every one
 $X preview $P        # 2-fps half-res preview (resumable) + PRE-RENDER MOTION, HAZE, LOGO-ZONE gates; sheets qa/preview_sheet_*.png
 $X still $P 0 0.23 0.47 0.5 0.67 1 --scale 1     # the cover (frames 0, 7, 14, 15, 20, 30) → LOOK
@@ -70,12 +70,12 @@ $X encode $P --budget 100         # repeat until ENCODE DONE (300-frame segments
 $X assemble $P                    # concat + AAC 128k; format, duration and audio-offset gates
 $X motion $P                      # POST-RENDER MOTION + FLICKER + HAZE + LOGO-ZONE gates on the mp4
 $X frames $P 0.2 5.3 20 40 60 72  # frames from the FINAL file → qa/final_sheet.png → LOOK
-$X final-check $P                 # MUST (v2.0.1): 30 frames/min of the FINAL mp4 → qa/final_check_sheet_*.jpg → read_file EVERY sheet and look at every frame
+$X final-check $P                 # MUST (v2.1.0): 60 frames/min = 1 frame/s of the FINAL mp4 → qa/final_check_sheet_*.jpg (≤ 20 per 5×4 sheet) → read_file EVERY sheet and look at every frame
 ```
 Measured (phone_camera, 2-core ARM sandbox, SwiftShader): 3D frame ≈ 3–3.7 s per worker incl. MSAA ×4 + bloom + transmission;
 2 workers ≈ 40–56 frames per 100-s call → 74.6 s video (2238 frames) ≈ 45 calls ≈ 75–80 min of rendering.
 
 ## Stage 9 — Deliver
-**MUST before delivery (v2.0.1, SKILL §14b.4 / §16.1b):** `$X final-check $P` → `read_file` EVERY `qa/final_check_sheet_*.jpg` (≥ 30 frames per minute of the final mp4: no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame). `vxr.py get` runs it automatically after the final mp4 download.
+**MUST before delivery (v2.1.0, SKILL §14b.4 / §16.1b):** `$X final-check $P` → `read_file` EVERY `qa/final_check_sheet_*.jpg` (≥ 60 frames per minute = 1 frame/s of the final mp4, `max(15, round(duration))` frames: no black bars, no cropped frame, no unreadable text, no incomplete model, no frozen frame). `vxr.py get` runs it automatically after the final mp4 download.
 `$X deliver $P` → `final/<slug>.mp4`, `final/<slug>_cover.jpg` (frame 0, q95), `final/<slug>_narration.txt`, `final/CREDITS.md`.
 Send the mp4, the narration as ONE plain text block, and the credits (per `SKILL.md §16.2`, do **NOT** send `final/<slug>_cover.jpg` unless explicitly requested). Say honestly what was checked and what was not.

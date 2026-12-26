@@ -80,10 +80,15 @@ def from_pdf(p):
 def cmd_ingest(proj, inp, o):
     os.makedirs(f'{proj}/src', exist_ok=True)
     extra = o.get('as') == 'extra'
+    if inp is None or not str(inp).strip():
+        raise SystemExit('ingest: no input given — pass a file (.html/.pdf/.txt/.docx), an http(s) URL, or - for stdin')
+    if not re.match(r'^https?://', inp) and inp != '-' and not os.path.exists(inp):
+        raise SystemExit(f'ingest: input not found: {inp}')
     if re.match(r'^https?://', inp):
         txt, meta, raw, ext = from_url(inp); typ = 'url'
     elif inp == '-':
         txt = sys.stdin.read(); meta = {}; raw = txt.encode(); ext = 'txt'; typ = 'text'
+        if not txt.strip(): raise SystemExit('ingest: empty stdin — pipe text into `vx.py ingest <proj> -`')
     else:
         low = inp.lower(); raw = open(inp, 'rb').read(); meta = {'file': os.path.abspath(inp)}
         if low.endswith(('.html', '.htm')):
@@ -140,7 +145,7 @@ def cmd_verify(proj):
         nar = subprocess.run(['node', '-e', f"global.window={{}};require({json.dumps(os.path.join(proj, 'narration.js').replace(os.sep, '/'))});console.log(JSON.stringify(window.NARR))"], capture_output=True, text=True).stdout
         N = json.loads(nar or '{}')
     except Exception: N = {}
-    for k, t in N.items():
+    for k, t in (N.items() if isinstance(N, dict) else enumerate(N)):
         for x in re.findall(r'\d+(?:[.,]\d+)?', norm(t)):
             if x.replace(',', '') not in facts_nums: print(f'NUMBER NOT IN FACTS: {x} in narration[{k}]'); ok = False
     print('VERIFY', 'OK' if ok else 'PROBLEMS', f'({len(rows)} facts)')
@@ -151,8 +156,14 @@ if __name__ == '__main__':
     if len(a) < 2: print(__doc__); sys.exit(1)
     o = {}; rest = []; i = 0
     while i < len(a):
-        if a[i].startswith('--'): o[a[i][2:]] = a[i + 1]; i += 2
+        if a[i].startswith('--'):
+            if '=' in a[i]: k, v = a[i][2:].split('=', 1); o[k] = v; i += 1
+            elif i + 1 < len(a): o[a[i][2:]] = a[i + 1]; i += 2
+            else: raise SystemExit(f'ingest: --{a[i][2:]} needs a value')
         else: rest.append(a[i]); i += 1
-    if rest[0] == 'ingest': cmd_ingest(os.path.abspath(rest[1]), rest[2], o)
+    if len(rest) < 2: print(__doc__); sys.exit(1)
+    if rest[0] == 'ingest':
+        if len(rest) < 3: raise SystemExit('ingest: no input given — pass a file (.html/.pdf/.txt/.docx), an http(s) URL, or - for stdin')
+        cmd_ingest(os.path.abspath(rest[1]), rest[2], o)
     elif rest[0] == 'verify': sys.exit(0 if cmd_verify(os.path.abspath(rest[1])) else 2)
     else: print(__doc__); sys.exit(1)

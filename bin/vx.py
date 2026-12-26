@@ -17,7 +17,9 @@ Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
   tts <proj> [--model M] [--voice V]   ONE Gemini call for the whole narration (+ style prompt); fallback chain on quota; cached
   align <proj>                   whisper word timestamps → timing.js (VX_TIMING: per-sentence start/end + per-word times)
   check <proj>                   page loads, no JS errors / CUE MISSING, COVER GATE (cover present, title fits, 1st word 0.5–0.61 s),
-                                 BEAT GATE, CAMERA GATE, LABEL (clamp + LABEL SIZE ≥ 22 px) + SAFE-ZONE GATE, subtitle fit
+                                 BEAT GATE, CAMERA GATE, LABEL GATE (clamp ≤ 40 px across the WHOLE lifetime, anchor on screen,
+                                 LABEL SIZE ≥ 22 px, label×label / label×HUD / label×subtitle / button-column overlap, busy-background WARN)
+                                 + SAFE-ZONE GATE, subtitle fit
   script <proj>                    SCENARIO GATE: hook, sentence length, CTA, brief.md Scenario + visual rows
   look <proj>                      LOOK GATE: one still per sentence + burnt-out / empty-frame check → qa/look_sheet.jpg
   still <proj> t [t ...] [--scale s]     PNG stills → qa/still_<t>.png
@@ -33,10 +35,11 @@ Usage:  VX=<kit>/bin/vx.py ; python3 $VX <cmd> <proj> [opts]
                                  + HAZE GATE (milky / washed-out frames) + LOGO-ZONE GATE (scene intruding in the brand box)
   cover <proj>                   frame 0 (the 15-frame cover) → final/<slug>_cover.jpg (720×1280, JPEG q95) — also run by deliver
   frames <proj> t [t ...]        frames extracted from the FINAL mp4 → qa/final_<t>.png (+ contact sheet)
-  final-check <proj> [--video f] 30-FRAMES-PER-MINUTE FINAL REVIEW (MUST before delivery, v2.0.1): probes final/<slug>.mp4 (health,
-                                 720×1280, audio+video, duration), extracts max(15, round(duration/60*30)) frames uniformly 0.5 s → duration−0.5 s,
-                                 stamps each with its exact time (mm:ss.s) → qa/final_check/f_*.jpg + qa/final_check_sheet_1.jpg, _2.jpg …
-                                 (≤ 15 frames per 5-column sheet) — read_file EVERY sheet and look at every frame
+  final-check <proj> [--video f] 60-FRAMES-PER-MINUTE (1 FRAME PER SECOND) FINAL REVIEW (MUST before delivery, v2.1.0): probes
+                                 final/<slug>.mp4 (health, 720×1280, audio+video, duration), extracts max(15, round(duration)) frames uniformly
+                                 0.5 s → duration−0.5 s (≈ 1 frame every second), stamps each with its exact time (mm:ss.s) →
+                                 qa/final_check/f_*.jpg + qa/final_check_sheet_1.jpg, _2.jpg … (≤ 20 frames per 5×4 sheet)
+                                 — a 60 s video = 60 frames = 3 sheets; read_file EVERY sheet and look at every frame
   deliver <proj>                 final/<slug>_cover.jpg + final/<slug>_narration.txt + final/CREDITS.md + summary
   pack <out.zip> [--lite]        zip the kit (no frames / segments / caches; example keeps src, brief, facts, final mp4 optional);
                                  --lite: whole kit except examples/*, plus the example's text files only
@@ -68,9 +71,10 @@ HAZE_MEAN, HAZE_STD, HAZE_RUN = 130.0, 24.0, 0.6
 # Limit: thin rods/beams (< ~20–30 % of the zone) do not reach FAIL; they show up in the WARN list → look at those frames.
 ZONE = (180, 165, 540, 250); LOGO_BOX = (233, 168, 469, 236)
 ZONE_BRIGHT, ZONE_DIFF, ZONE_FAIL, ZONE_WARN, ZONE_RUN = 170, 60, 0.30, 0.20, 0.6
-# FINAL-CHECK (v2.0.1, §14b.4 / §16.1b): owner's rule — before delivery the agent MUST look at max(15, round(duration/60*30)) frames
-# of the FINAL mp4 = 30 frames per minute, uniformly from 0.5 s to duration − 0.5 s, in review sheets of ≤ 15 frames (5 columns).
-FINAL_CHECK_PER_MIN, FINAL_CHECK_MIN, FINAL_CHECK_SHEET_MAX = 30, 15, 15
+# FINAL-CHECK (v2.1.0, §14b.4 / §16.1b): owner's decision 2026-12-26 — 30 frames/min was too sparse, so BEFORE delivery the agent MUST
+# look at max(15, round(duration)) frames of the FINAL mp4 = 60 frames per minute = 1 frame per second, uniformly from 0.5 s to
+# duration − 0.5 s, in review sheets of ≤ 20 frames (5 columns × 4 rows). A 60 s video = 60 frames = 3 sheets.
+FINAL_CHECK_PER_MIN, FINAL_CHECK_MIN, FINAL_CHECK_SHEET_MAX = 60, 15, 20
 TTS_CHAIN = ['gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts']        # user decision; gemini-3.1-flash-tts-preview via --model
 MALE = lv.MALE_VOICES
 sh, dur = lv.sh, lv.dur
@@ -85,7 +89,9 @@ def slug(d): return meta(d).get('slug') or os.path.basename(os.path.abspath(d))
 
 # ---------------------------------------------------------------- browser
 def launch_args():
-    a = ['--allow-file-access-from-files', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox']
+    # --disable-dev-shm-usage: in Linux containers / sandboxes /dev/shm is often 64 MB — several parallel workers crashed Chromium
+    # ("Target crashed"); Chromium then uses /tmp for its shared memory instead (harmless on Windows/macOS).
+    a = ['--allow-file-access-from-files', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox', '--disable-dev-shm-usage']
     if os.environ.get('VX_GPU'): a += ['--enable-gpu', '--ignore-gpu-blocklist', '--force_high_performance_gpu', '--use-gl=angle', '--use-angle=' + os.environ.get('VX_ANGLE', 'vulkan')]
     return a
 async def browser(p):
@@ -489,6 +495,7 @@ def cmd_align(d, budget=95):
     import numpy as np
     from faster_whisper import WhisperModel
     t0 = time.time(); m = meta(d); N = narr(d); wav = f'{d}/audio/narration.wav'
+    if not N: raise SystemExit('narration.js is empty — write window.NARR first')
     if not os.path.exists(wav): raise SystemExit('run tts first')
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', wav, '-f', 's16le', '-ac', '1', '-ar', '16000', '-'], capture_output=True).stdout
     audio = np.frombuffer(raw, np.int16).astype(np.float32) / 32768; clip = len(audio) / 16000
@@ -572,7 +579,7 @@ def cmd_align(d, budget=95):
             onset = next((k for k in range(k1, min(len(en) - 1, k1 + 15)) if loud[k]), None)
         trim = max(0.0, (onset * .02 if onset is not None else first) - .08)
     if trim:
-        print(f'WARN {trim:.2f}s of speech before the first sentence (style prompt / leading junk read aloud) -> trimmed')
+        print(f'WARN {trim:.2f}s before the first sentence was trimmed (leading silence / style prompt / junk read aloud)')
         for arr in (ts, te):
             for i in range(len(arr)): arr[i] = max(arr[i], first)
     # tighten: pauses longer than META.maxPause (default .38 s) are shortened; then META.tempo (atempo, pitch kept)
@@ -631,15 +638,79 @@ def cmd_align(d, budget=95):
     return True
 
 # ---------------------------------------------------------------- check (gates)
+# LABEL AUDIT (v2.1.0, injected into `check`): samples every label across its whole solid life [t0, t1] (0.2 s step) and reports
+#   clamp > 40 px / anchor off-screen (label clamped to the frame edge), boxes outside the safe box, in the IG button column,
+#   overlapping the brand HUD, the active subtitle, the cover title, or ANOTHER label on screen at the same time;
+#   then reads the WebGL canvas behind each label box (labels hidden) to WARN when the keyword sits on busy scene edges.
+LABEL_AUDIT_JS = r"""(() => {
+  const S = window.VX_SCALE || 1, st = document.getElementById('stage').getBoundingClientRect();
+  const nm = s => String(s).replace(/<[^>]+>/g, '').slice(0, 40);
+  const boxOf = e => { const r = e.getBoundingClientRect(); return { x0: (r.left - st.left) / S, y0: (r.top - st.top) / S, x1: (r.right - st.left) / S, y1: (r.bottom - st.top) / S }; };
+  const rectOf = (cx, cy, w, h) => ({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 });
+  const inter = (a, b) => { if (!a || !b) return null; const ix = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), iy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0); return (ix > 2 && iy > 2) ? { ix: Math.round(ix), iy: Math.round(iy) } : null; };
+  const bt = b => `${Math.round(b.x0)},${Math.round(b.y0)}–${Math.round(b.x1)},${Math.round(b.y1)}`;
+  const out = { measures: [], issues: [], warnBusy: [] };
+  for (const L of VXL.list) out.measures.push(VXL.measure(L, Math.max(L.t0 + .6, (L.t0 + L.t1) / 2)));
+  seek(Math.min(2.5, Math.max(.6, OUTRO0 * .5)));
+  const hudBoxes = [...VX.el.hud.children].map(boxOf).filter(b => b.x1 > b.x0);
+  const hudUnion = hudBoxes.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }), hudBoxes[0] || { x0: 0, y0: 0, x1: 0, y1: 0 });
+  out.hudBox = hudUnion;
+  const coverBoxes = [];
+  if (window.VXC && VXC.o) { const r0 = VXC.report(); if (r0 && r0.active) [r0.title_box, r0.sub_box].forEach((b, i) => { if (b) coverBoxes.push(Object.assign({ name: i ? 'cover-sub' : 'cover-title' }, b)); }); }
+  const subEl = VX.el.subs.children[1], subWrap = VX.el.subs.children[0];
+  const subsOn = () => parseFloat(getComputedStyle(subWrap).opacity || '1') > 0.05 && subEl.textContent.trim().length > 0;
+  const BTN = { x0: SAFE.rightCol, y0: SAFE.rightColTop }, SB = VXL.BOX || { x0: 34, x1: 686, y0: 250, y1: 880 };
+  const isOn = (L, t) => t >= L.t0 - .02 && t <= L.t1 + .4, isSolid = (L, t) => t >= L.t0 + .05 && t <= L.t1;
+  const add = (kind, key, t, msg) => out.issues.push({ kind, key, t: +t.toFixed(2), msg });
+  const samples = new Set();
+  for (const L of VXL.list) for (let t = Math.max(COVER, L.t0); t <= L.t1 + .02; t += 0.2) samples.add(+t.toFixed(2));
+  for (const t of [...samples].sort((a, b) => a - b)) {
+    seek(t);
+    const placed = VXL.list.filter(L => isOn(L, t)).map(L => { const m = VXL.measure(L, t); const pbox = rectOf(m.x, m.y, m.w, m.h), box = (m.vb ? { x0: m.vb.x0, y0: m.vb.y0, x1: m.vb.x1, y1: m.vb.y1 } : pbox); return { text: nm(L.text), L, m, pbox, box, vis: m.onscreen !== false && m.op > 0.25 }; });
+    for (let i = 0; i < placed.length; i++) {
+      const a = placed[i];
+      if (isSolid(a.L, t) && a.m.op > 0.25) {
+        if (a.m.clamp > 40 || a.m.onscreen === false) add('anchor', a.text, t, (a.m.onscreen === false ? `«${a.text}» anchor off-screen (${a.m.ax},${a.m.ay}); label clamped ${a.m.clamp}px at (${a.m.x},${a.m.y}) — end it earlier (t1) or keep its anchor on screen` : `«${a.text}» label pushed ${a.m.clamp}px by the safe box (anchor on screen at ${a.m.ax},${a.m.ay}, label at ${a.m.x},${a.m.y}) — change off / anchor / t1`));
+        const b = a.box, pb = a.pbox;
+        if (pb.x0 < SB.x0 - 1 || pb.x1 > SB.x1 + 1 || pb.y0 < SB.y0 - 1 || pb.y1 > SB.y1 + 1) add('outside', a.text, t, `«${a.text}» box ${bt(pb)} outside the label safe box x${SB.x0}–${SB.x1} y${SB.y0}–${SB.y1}`);
+        if (b.x1 > BTN.x0 && b.y1 > BTN.y0) add('button', a.text, t, `«${a.text}» box ${bt(b)} enters the IG button column (x>${BTN.x0}, y>${BTN.y0})`);
+        if (inter(b, hudUnion)) add('hud', a.text, t, `«${a.text}» box ${bt(b)} overlaps the brand HUD ${bt(hudUnion)}`);
+        if (subsOn()) { const sb = boxOf(subEl), ov = inter(b, sb); if (ov) add('sub', a.text, t, `«${a.text}» box ${bt(b)} overlaps the subtitle box ${bt(sb)} (${ov.ix}×${ov.iy}px)`); }
+        if (t < COVER + .35) for (const cb of coverBoxes) if (inter(b, cb)) add('cover', a.text + cb.name, t, `«${a.text}» box ${bt(b)} overlaps ${cb.name} ${bt(cb)}`);
+        for (let j = i + 1; j < placed.length; j++) { const o = placed[j]; if (!o.vis) continue; const ov = inter(b, o.box); if (ov) add('overlap', [a.text, o.text].sort().join(' × '), t, `«${a.text}» × «${o.text}» overlap ${ov.ix}×${ov.iy}px at ${t.toFixed(1)}s (boxes ${bt(b)} / ${bt(o.box)})`); }
+      }
+    }
+  }
+  const cv = document.querySelector('#gl canvas');
+  if (cv) {
+    const sx = cv.width / W, sy = cv.height / H;
+    for (const L of VXL.list) {
+      const t = Math.max(L.t0 + .6, (L.t0 + L.t1) / 2); seek(t); const m = VXL.measure(L, t);
+      VX.el.lbl.style.visibility = 'hidden';
+      const x0 = Math.round((m.x - m.w / 2) * sx), y0 = Math.round((m.y - m.h / 2) * sy), gw = Math.max(8, Math.round(m.w * sx)), gh = Math.max(8, Math.round(m.h * sy));
+      const c = document.createElement('canvas'); c.width = gw; c.height = gh; const g = c.getContext('2d');
+      try { g.drawImage(cv, x0, y0, gw, gh, 0, 0, gw, gh); } catch (e) { VX.el.lbl.style.visibility = ''; continue; }
+      const im = g.getImageData(0, 0, gw, gh).data, Lm = new Float32Array(gw * gh);
+      for (let i = 0; i < gw * gh; i++) Lm[i] = 0.299 * im[i * 4] + 0.587 * im[i * 4 + 1] + 0.114 * im[i * 4 + 2];
+      let mean = 0; for (const v of Lm) mean += v; mean /= Lm.length; let vr = 0; for (const v of Lm) vr += (v - mean) * (v - mean); const std = Math.sqrt(vr / Lm.length);
+      let e = 0; for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; if (Math.max(Math.abs(Lm[i + 1] - Lm[i - 1]), Math.abs(Lm[i + gw] - Lm[i - gw])) > 35) e++; }
+      VX.el.lbl.style.visibility = '';
+      const edge = e / (gw * gh);
+      if (edge >= 0.035 || std >= 12) out.warnBusy.push({ text: nm(L.text), t: +t.toFixed(2), edge: +edge.toFixed(3), std: +std.toFixed(1), mean: +mean.toFixed(1) });
+    }
+  }
+  return out;
+})()"""
+
 def cmd_check(d, quiet=False):
     async def f(pg):
         rep = await pg.evaluate('VX_REPORT()')
         cam = await pg.evaluate("""(()=>{const out=[];for(let t=0;t<=CONTENT_END;t+=0.1){const c=VX3.camState(t);if(c)out.push([t,c.p,c.l,c.fov]);}return out})()""")
-        lab = await pg.evaluate("VXL.list.map(L=>VXL.measure(L,(Math.max(L.t0+.6,(L.t0+L.t1)/2))))")
+        la = await pg.evaluate(LABEL_AUDIT_JS)
         subs = await pg.evaluate("""(()=>{const out=[];const el=VX.el.subs.children[1];for(const c of HUD.chunks){seek((c.t0+c.t1)/2);const r=el.getBoundingClientRect();out.push({t:+((c.t0+c.t1)/2).toFixed(2),top:Math.round(r.top/VX_SCALE),bottom:Math.round(r.bottom/VX_SCALE),h:Math.round(r.height/VX_SCALE),txt:el.textContent.slice(0,40)})}return out})()""")
-        hud = await pg.evaluate("""(()=>{seek(5);const r=[...VX.el.hud.children].map(e=>e.getBoundingClientRect());return {top:Math.min(...r.map(x=>x.top))/VX_SCALE,bottom:Math.max(...r.map(x=>x.bottom))/VX_SCALE}})()""")
-        return rep, cam, lab, subs, hud
-    (rep, cam, lab, subs, hud), errs, warns = asyncio.run(page(d, f, .5))
+        hud = await pg.evaluate("""(()=>{seek(Math.min(2.5, Math.max(.6, OUTRO0*.5)));const r=[...VX.el.hud.children].map(e=>e.getBoundingClientRect());return {top:Math.min(...r.map(x=>x.top))/VX_SCALE,bottom:Math.max(...r.map(x=>x.bottom))/VX_SCALE}})()""")
+        return rep, cam, la, subs, hud
+    (rep, cam, la, subs, hud), errs, warns = asyncio.run(page(d, f, .5))
     ok = True; N = narr(d)
     print(f"total {rep['total']:.2f}s  sentences {rep['nsent']}  outro at {rep['outro0']:.2f}s  {'(ESTIMATED timing: run tts+align)' if rep['estimated'] else ''}")
     if errs: print('JS ERRORS:', errs[:5]); ok = False
@@ -695,13 +766,30 @@ def cmd_check(d, quiet=False):
         if v < .004: slow.append(round(t0, 1))
     if slow: print(f'CAMERA GATE: camera (almost) static at {slow[:12]}{"…" if len(slow) > 12 else ""}'); ok = False
     else: print(f'camera: moving everywhere ({len(cam)} samples)')
-    # LABEL GATE: labels must sit where they were placed (clamp ≤ 40 px) and inside the safe box
-    for L in lab:
+    # LABEL GATE (v2.1.0): mid-time clamp / size per label, then the lifetime audit over the whole solid life [t0, t1] — clamp ≤ 40 px,
+    # anchor on screen, box inside the safe box, clear of the IG button column / brand HUD / active subtitle / cover title, and no two
+    # labels on screen at the same time may overlap (the engine declutters vertically; anything left fails here).
+    for L in la['measures']:
         flag = ''
-        if L['clamp'] > 40: flag = f'  <-- CLAMPED {L["clamp"]}px (anchor at {L["ax"]},{L["ay"]} off-screen or label pushed: re-aim the camera or change off)'; ok = False
+        if L['clamp'] > 40 or L.get('onscreen') is False:
+            why = 'anchor off-screen' if L.get('onscreen') is False else 'label pushed by the safe box'
+            flag = f'  <-- CLAMPED {L["clamp"]}px ({why}: anchor at {L["ax"]},{L["ay"]} — re-aim the camera, change off or end the label earlier)'; ok = False
         small = [f'{k} {L[k]:.0f}px' for k in ('fs', 'sfs') if L.get(k) is not None and L[k] < LABEL_MIN_PX]
         if small: flag += f'  <-- LABEL SIZE {", ".join(small)} < {LABEL_MIN_PX}px (§15b L6)'; ok = False
         if not quiet or flag: print(f"label «{L['text']}» t={L['t']:.1f} at ({L['x']},{L['y']}) {L['w']}×{L['h']}{flag}")
+    ISS_TAG = {'anchor': 'LABEL GATE', 'overlap': 'LABEL OVERLAP', 'hud': 'LABEL HUD OVERLAP', 'sub': 'LABEL SUBTITLE OVERLAP',
+               'button': 'LABEL BUTTON COLUMN', 'outside': 'LABEL SAFE BOX', 'cover': 'LABEL COVER OVERLAP'}
+    grouped = {}
+    for x in la.get('issues', []): grouped.setdefault((x['kind'], x['key']), []).append(x)
+    for (kind, key), xs in sorted(grouped.items(), key=lambda kv: kv[1][0]['t']):
+        xs.sort(key=lambda z: z['t']); t0_, t1_ = xs[0]['t'], xs[-1]['t']
+        span = f't={t0_:.1f}s' + (f'–{t1_:.1f}s ({len(xs)} samples)' if len(xs) > 1 else '')
+        print(f"{ISS_TAG.get(kind, 'LABEL GATE')}: {xs[0]['msg']}  [{span}]"); ok = False
+    for w in la.get('warnBusy', []):
+        print(f"warn: LABEL BUSY BACKGROUND: «{w['text']}» at {w['t']:.1f}s sits on scene edges (edge {w['edge']:.3f}, std {w['std']:.1f}) — look at that frame or move the label off the object (off / t0–t1)")
+    if la['measures'] and la.get('issues'):
+        print(f"label gate: {len(la['measures'])} labels audited over their whole life (0.2 s step); {len(la['issues'])} problem sample(s)")
+    elif la['measures']: print(f"label gate: {len(la['measures'])} labels OK across their whole life (0.2 s step; no clamp/overlap)")
     # SAFE ZONES: top HUD below 165 px, subtitles above 1055 px, ≤ 2 lines
     if hud['top'] < 165: print(f'SAFE ZONE: top HUD at {hud["top"]:.0f}px is under the Instagram top UI'); ok = False
     for s in subs:
@@ -1055,7 +1143,7 @@ def cmd_assemble(d):
     try:
         sh(['ffmpeg', '-v', 'error', '-y', '-i', f'{d}/out/video.mp4', '-i', f'{d}/audio/mix.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-ar', str(SR),
             '-shortest', '-movflags', '+faststart', _tmp_final])
-        shutil.move(_tmp_final, out)
+        shutil.move(_tmp_final, out); os.chmod(out, 0o644)   # mkstemp creates 0600 — the delivered mp4 must be world-readable
     except Exception:
         if os.path.exists(_tmp_final): os.remove(_tmp_final)
         raise
@@ -1119,13 +1207,13 @@ def cmd_frames(d, ts):
         sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-vf', 'format=yuvj444p', '-update', '1', fn]); out.append(fn)
     sheet(out, f'{d}/qa/final_sheet.png', cols=min(5, len(out)), w=240); return out
 
-# ---------------------------------------------------------------- final-check (v2.0.1): 30 frames per minute of the FINAL mp4 — MUST before delivery
+# ---------------------------------------------------------------- final-check (v2.1.0): 60 frames per minute (1 frame/s) of the FINAL mp4 — MUST before delivery
 def _fmt_t(t):
     t = round(float(t), 1); m = int(t // 60)
     return f'{m:02d}:{t - 60 * m:04.1f}'
 def final_check_count(duration):
-    """Owner's rule (SKILL §14b.4 / §16.1b): max(15, round(duration / 60 * 30)) — 30 frames per minute of video."""
-    return max(FINAL_CHECK_MIN, int(math.floor(duration / 60.0 * FINAL_CHECK_PER_MIN + 0.5)))
+    """Owner's rule (SKILL §14b.4 / §16.1b, v2.1.0): max(15, round(duration)) — 1 frame per second (60 frames per minute)."""
+    return max(FINAL_CHECK_MIN, int(math.floor(duration + 0.5)))
 def final_check_times(duration, n):
     """n times spread uniformly from 0.5 s to duration − 0.5 s (never the cover frame 0, never the last frame)."""
     a, b = 0.5, max(0.5, duration - 0.5)
@@ -1143,9 +1231,11 @@ def _fc_font(sz):
             except Exception: pass
     try: return ImageFont.load_default(size=sz)
     except Exception: return ImageFont.load_default()
-def probe_final(video):
+def probe_final(video, proj=None):
     """ffprobe the final mp4: healthy file = duration > 0, 720×1280 video stream + audio stream."""
-    if not video or not os.path.exists(video): raise SystemExit(f'FINAL-CHECK PROBLEMS: video not found: {video or d + "/final/*.mp4"}')
+    if not video or not os.path.exists(video):
+        hint = f'{proj}/final/*.mp4' if proj else 'pass --video <path to the final mp4>'
+        raise SystemExit(f'FINAL-CHECK PROBLEMS: video not found ({hint})')
     if os.path.getsize(video) < 10000: raise SystemExit(f'FINAL-CHECK PROBLEMS: file too small / empty: {video}')
     try: pr = json.loads(sh(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', video]))
     except SystemExit: raise SystemExit(f'FINAL-CHECK PROBLEMS: ffprobe cannot read {video} (broken or truncated file)')
@@ -1162,8 +1252,8 @@ def probe_final(video):
     return {'duration': D, 'width': int(v[0]['width']), 'height': int(v[0]['height']), 'vcodec': v[0].get('codec_name'), 'pix_fmt': v[0].get('pix_fmt'),
             'fps': v[0].get('r_frame_rate'), 'acodec': a[0].get('codec_name'), 'mb': os.path.getsize(video) / 1e6}
 def run_final_check(d, video=None):
-    """30-frames-per-minute review of the FINAL mp4: max(15, round(duration/60*30)) frames, uniformly 0.5 s → duration−0.5 s,
-    each stamped with its exact time → qa/final_check/f_*.jpg + review sheets qa/final_check_sheet_<n>.jpg (≤ 15 frames each, 5 columns)."""
+    """60-frames-per-minute (1 frame/s) review of the FINAL mp4: max(15, round(duration)) frames, uniformly 0.5 s → duration−0.5 s,
+    each stamped with its exact time → qa/final_check/f_*.jpg + review sheets qa/final_check_sheet_<n>.jpg (≤ 20 frames each, 5×4)."""
     from PIL import Image, ImageDraw
     try: s = slug(d)
     except Exception: s = None          # node missing / no meta.js: fall through to the single final/*.mp4
@@ -1171,7 +1261,7 @@ def run_final_check(d, video=None):
     if not video or not os.path.exists(video):
         cand = sorted(glob.glob(f'{d}/final/*.mp4'))
         if len(cand) == 1: video = cand[0]
-    info = probe_final(video); D = info['duration']
+    info = probe_final(video, d); D = info['duration']
     n = final_check_count(D); ts = final_check_times(D, n)
     qa = f'{d}/qa'; fdir = f'{qa}/final_check'; os.makedirs(fdir, exist_ok=True)
     for old in glob.glob(f'{qa}/final_check_sheet_*.jpg') + glob.glob(f'{fdir}/f_*.jpg'): os.remove(old)
@@ -1188,7 +1278,7 @@ def run_final_check(d, video=None):
         dr.rectangle((0, 0, bw + 22, bh + 18), fill=(0, 0, 0, 195)); dr.text((11, 9), lab, font=fnt, fill=(255, 255, 255, 255))
         im.save(fn, quality=92); files.append((t, fn))
     N = len(files)
-    # frozen-pair hint: mean |Δ|/255 of the content box (y 250–880) between consecutive review frames (~2 s apart)
+    # frozen-pair hint: mean |Δ|/255 of the content box (y 250–880) between consecutive review frames (~1 s apart)
     import numpy as np
     prev = None; prev_t = None; diffs = []
     y0, y1 = int(BOX[0] * 160), int(BOX[1] * 160)
@@ -1196,17 +1286,15 @@ def run_final_check(d, video=None):
         g = np.asarray(Image.open(fn).convert('L').resize((90, 160)), float)[y0:y1]
         if prev is not None: diffs.append((float(np.mean(np.abs(g - prev))), prev_t, t))
         prev = g; prev_t = t
-    # sheets: 1 sheet if ≤ 15 frames; 2 sheets up to 40 frames (one or two read_file calls for 30+ frames); 15 per sheet beyond
-    if N <= FINAL_CHECK_SHEET_MAX: sizes = [N]
-    elif N <= 2 * FINAL_CHECK_SHEET_MAX + 10: h = math.ceil(N / 2); sizes = [h, N - h]
-    else: sizes = [FINAL_CHECK_SHEET_MAX] * (N // FINAL_CHECK_SHEET_MAX) + ([N % FINAL_CHECK_SHEET_MAX] if N % FINAL_CHECK_SHEET_MAX else [])
+    # review sheets: 5 columns × 4 rows = ≤ 20 frames per sheet (a 60 s video = 60 frames = 3 sheets; 66 s = 66 frames = 4 sheets)
+    sizes = [FINAL_CHECK_SHEET_MAX] * (N // FINAL_CHECK_SHEET_MAX) + ([N % FINAL_CHECK_SHEET_MAX] if N % FINAL_CHECK_SHEET_MAX else [])
     tw, th, bar, head, cols = 360, round(360 * H / W), 34, 50, 5
     sheets, k = [], 0
     for si, cnt in enumerate(sizes):
         chunk = files[k:k + cnt]; k += cnt
         c = min(cols, len(chunk)); rows = math.ceil(len(chunk) / c)
         cv = Image.new('RGB', (c * tw, head + rows * (th + bar)), (16, 16, 20)); dr = ImageDraw.Draw(cv)
-        dr.text((10, 12), f'FINAL-CHECK sheet {si + 1}/{len(sizes)} — {os.path.basename(video)} — {D:.2f} s — {N} frames ({FINAL_CHECK_PER_MIN}/min) — '
+        dr.text((10, 12), f'FINAL-CHECK sheet {si + 1}/{len(sizes)} — {os.path.basename(video)} — {D:.2f} s — {N} frames ({FINAL_CHECK_PER_MIN}/min = 1/s) — '
                          f'#{k - len(chunk) + 1}–#{k} · {_fmt_t(chunk[0][0])} → {_fmt_t(chunk[-1][0])}', font=fnt_head, fill=(235, 235, 240))
         for j, (t, fn) in enumerate(chunk):
             x, y = (j % c) * tw, head + (j // c) * (th + bar)
@@ -1215,7 +1303,7 @@ def run_final_check(d, video=None):
             dr.text((x + 8, y + 5), f'#{k - len(chunk) + 1 + j}  {_fmt_t(t)}', font=fnt_bar, fill=(255, 255, 255))
         out = f'{qa}/final_check_sheet_{si + 1}.jpg'; cv.save(out, quality=90, subsampling=0); sheets.append((out, k - len(chunk) + 1, k, chunk[0][0], chunk[-1][0]))
     print(f"FINAL-CHECK {video}: {D:.2f} s · {info['width']}x{info['height']} {info['vcodec']} {info['pix_fmt']} {info['fps']} · audio {info['acodec']} · {info['mb']:.1f} MB")
-    print(f'FINAL-CHECK frames: max({FINAL_CHECK_MIN}, round({D:.2f}/60*{FINAL_CHECK_PER_MIN})) = {N} frames, uniformly {_fmt_t(ts[0])} → {_fmt_t(ts[-1])} (every {(ts[-1] - ts[0]) / max(1, N - 1):.2f} s)')
+    print(f'FINAL-CHECK frames: max({FINAL_CHECK_MIN}, round({D:.2f})) = {N} frames, uniformly {_fmt_t(ts[0])} → {_fmt_t(ts[-1])} (every {(ts[-1] - ts[0]) / max(1, N - 1):.2f} s)')
     if diffs:
         worst = sorted(diffs)[0]
         print('FINAL-CHECK adjacent-frame change (content box, mean |Δ|/255): min %.2f at %s → %s; median %.2f%s' % (
@@ -1253,7 +1341,7 @@ def credits(d):
               '- SFX: synthesized in code (vexora-short bin/vx.py / world-video bank) — no third-party rights', '- logo: VEXORA (owner\'s own brand asset)', '',
               '## Fact sources', '']
     for f in sorted(glob.glob(f'{d}/src/*.json')):
-        try: j = json.load(open(f, encoding='utf-8')); lines.append(f"- {j.get('title') or ''} — {j.get('url') or j.get('path') or ''} (read {j.get('fetched_at', '')})")
+        try: j = json.load(open(f, encoding='utf-8')); lines.append(f"- {j.get('title') or ''} — {j.get('url') or j.get('path') or j.get('input') or j.get('file') or ''} (read {j.get('fetched_at', '')})")
         except Exception: pass
     open(f'{d}/CREDITS.md', 'w', encoding='utf-8').write('\n'.join(lines) + '\n'); return f'{d}/CREDITS.md'
 LOOK_JS = "SENT.map((s,i)=>[i, Math.min(TOTAL, s.s + (s.e - s.s) * .7)]).filter(x=>x[0]!==CTA)"
@@ -1306,17 +1394,28 @@ def cmd_deliver(d):
     cr = credits(d); shutil.copy(cr, f'{d}/final/CREDITS.md')
     print('DELIVER', f'{d}/final/{s}.mp4', f'{d}/final/{s}_cover.jpg', f'{d}/final/{s}_narration.txt', f'{d}/final/CREDITS.md')
 LITE_EXAMPLE_FILES = ['meta.js', 'narration.js', 'brief.md', 'story.js', 'index.html', 'prep_textures.py', 'timing.js', 'CREDITS.md', 'src/facts.md']
+def _pack_skip(rel, audio_skip=False):
+    """paths never written into a pack: git history, caches, renders/QA, raw audio, remote-render secrets"""
+    parts = rel.replace(os.sep, '/').split('/')
+    if any(x in ('out', 'qa', '.cache', '.git', '__pycache__', 'node_modules', '.node') for x in parts): return True
+    if len(parts) >= 3 and parts[-3] == 'tools' and parts[-2] == 'remote-render' and (parts[-1] in ('token', 'url') or parts[-1].startswith('.agent_token')): return True
+    base = parts[-1]
+    if base.endswith(('.part', '.raw', '.f32', '.pyc')) or base == '.DS_Store': return True
+    if audio_skip and len(parts) >= 2 and parts[-2] == 'audio':
+        if base.startswith('raw') or base in ('mix.wav', 'voice_norm.wav') or base.startswith('music_src.'): return True
+        if base.startswith('narration_') and base.endswith('.wav'): return True
+    return False
 def cmd_pack_lite(out):
     """whole kit except examples/*, plus each example's text files (no audio, assets, frames, renders)"""
     os.makedirs(os.path.dirname(out), exist_ok=True); n = 0; base = os.path.dirname(KIT)
-    skip = re.compile(r'/(out|qa|\.cache|__pycache__|node_modules|\.node)(/|$)|\.part$|\.raw$|\.f32$|\.pyc$')
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for root, dirs, files in os.walk(KIT):
+            dirs[:] = sorted(d for d in dirs if d not in ('.git', '__pycache__', 'node_modules', '.cache'))
             rr = os.path.relpath(root, KIT).replace(os.sep, '/')
             if rr == 'examples' or rr.startswith('examples/'): continue
             for f in files:
                 p = os.path.join(root, f); rel = os.path.relpath(p, base)
-                if skip.search('/' + rel.replace(os.sep, '/')): continue
+                if _pack_skip(rel): continue
                 z.write(p, rel); n += 1
         for ex in sorted(glob.glob(f'{KIT}/examples/*/')):
             for f in LITE_EXAMPLE_FILES:
@@ -1324,16 +1423,18 @@ def cmd_pack_lite(out):
                 if os.path.exists(p): z.write(p, os.path.relpath(p, base)); n += 1
     print('PACK LITE OK', out, n, 'files', f'{os.path.getsize(out) / 1e6:.1f} MB')
 def cmd_pack(out, with_video=False):
-    ex_skip = re.compile(r'/(out|qa|\.cache|__pycache__|node_modules|\.node)(/|$)|/audio/(batch|narration_[0-9a-f]+\.wav|music_src\.|mix\.wav|voice_norm\.wav)|\.part$|\.raw$|\.f32$')
+    # never ship the git history, caches, raw audio or the remote-render secrets (token / url / .agent_token) inside a pack
     os.makedirs(os.path.dirname(out), exist_ok=True); n = 0
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for root, dirs, files in os.walk(KIT):
+            dirs[:] = sorted(d for d in dirs if d not in ('.git', '__pycache__', 'node_modules', '.cache'))
             for f in files:
                 p = os.path.join(root, f); rel = os.path.relpath(p, os.path.dirname(KIT))
-                if ex_skip.search('/' + rel.replace(os.sep, '/')): continue
+                if _pack_skip(rel, True): continue
                 if rel.endswith('.mp4') and not with_video: continue
                 z.write(p, rel); n += 1
     print('PACK OK', out, n, 'files', f'{os.path.getsize(out) / 1e6:.1f} MB')
+
 
 def cmd_doctor():
     ok = True
@@ -1341,6 +1442,15 @@ def cmd_doctor():
         try: __import__(mod); print('ok', mod)
         except Exception: print('MISSING', mod); ok = False
     for b in ['ffmpeg', 'ffprobe', 'node']: print('ok' if shutil.which(b) else 'MISSING', b); ok = ok and bool(shutil.which(b))
+    try:   # vendored gltf-transform (glTF slimming) + gltfpack (meshoptimizer) — reported here as INSTALL.md promises
+        import importlib.util
+        sp = importlib.util.spec_from_file_location('wv_assets', f'{VEND}/world-video/bin/assets.py')
+        am = importlib.util.module_from_spec(sp); sp.loader.exec_module(am)
+        gt, gp = am.gt_bin(), am.gltfpack_bin()
+        lbl = lambda b: (os.path.relpath(b[1], KIT) if len(b) > 1 and os.path.basename(b[0]).lower().startswith('node') and os.path.exists(b[1]) else os.path.basename(b[0]))
+        print(('ok ' if gt else 'MISSING ') + 'gltf-transform' + (f' ({lbl(gt)})' if gt else '')); ok = ok and bool(gt)
+        print(('ok ' if gp else 'MISSING ') + 'gltfpack' + (f' ({lbl(gp)})' if gp else '')); ok = ok and bool(gp)
+    except Exception as e: print('MISSING gltf-transform/gltfpack', repr(e)[:120]); ok = False
     try:
         h = {'x-goog-api-key': os.environ['GEMINI_API_KEY']} if os.environ.get('GEMINI_API_KEY') else {}
         ms = json.load(urllib.request.urlopen(urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models', headers=h), timeout=30))

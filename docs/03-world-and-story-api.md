@@ -33,7 +33,7 @@ Everything is a pure function of time; `seek(t)` draws a frame. Build randomness
 | `VX3.tex.canvas(w,h,draw)`, `VX3.tex.noise`, `VX3.img(name)` | canvas textures (markings, PCB traces, iris…), roughness noise, packed photos |
 | `VX3.contactShadow(w,d,op)` | soft AO-ish blob under objects |
 | `VXC.cover({title, sub, shot:{p,l,fov}, push, move, hero, light, y, size, sfx})` | the 15-frame cover (docs/05); call LAST in `build()`, wraps `VX3._cam`; `COVER` = 0.5 s is the first story time |
-| `VXL.add({text, at, t0, t1, off:[dx,dy], sub, size})` | diegetic keyword pinned to a 3D anchor (`[x,y,z]`, Object3D or `t=>Vector3`) with dot + leader; clamped into the safe box; `check` flags clamps > 40 px |
+| `VXL.add({text, at, t0, t1, off:[dx,dy], sub, size})` | diegetic keyword pinned to a 3D anchor (`[x,y,z]`, Object3D or `t=>Vector3`) with dot + leader; clamped into the safe box (x 34–686, y 250–880; left of the IG button column once its bottom edge passes y 640); hidden with its dot + leader when the anchor leaves the frame; simultaneous labels are pushed apart vertically (deterministic slot packing, 16 px gap). `VXL.measure(L, t)` → box, visual box (`vb`), anchor state (`onscreen`, `front`), opacity — used by the `check` LABEL GATE |
 | `window.SFX.push({t, kind, gain})` | SFX cue sheet: whoosh, swish, riser, boom, chime, shimmer, pop, tick, blip, zap, shutter, waves |
 
 ## Rules that came from the test video
@@ -45,6 +45,7 @@ Everything is a pure function of time; `seek(t)` draws a frame. Build randomness
 - Image panels (ISP stages) are the image itself, not cards: real processed pixels (`prep_textures.py` pattern), a sweep line shows the operation.
 - Every factual visual must be true: e.g. the image on the sensor is upside down (lenses invert), Bayer tile = R G / G B.
 - Keep the label `off` pointing into empty space (sky, background), not across the hero object; re-aim the camera if `check` clamps it.
+- **Label layout & overlap (v2.1.0):** `check` audits every label over its whole solid life `[t0, t1]` (0.2 s step) and FAILS on clamp > 40 px / anchor off-screen, a box outside the safe box, in the IG button column, overlapping the brand HUD / active subtitle / cover title, or **two labels overlapping on screen at once** (`LABEL OVERLAP`). A `LABEL BUSY BACKGROUND` WARN means the keyword box sits on busy scene edges → look at that frame and move `off`/anchor or shorten `t1`. The engine algorithm follows the usual screen-space label-declutter pattern: project anchor → skip behind-camera/off-screen anchors (hide label + leader) → AABB overlap tests against keep-out zones and already-placed labels → vertical stacking with leader lines back to the anchor (three.js CSS2D has no built-in collision avoidance; see the three.js forum thread “How to display multiple 2D labels without overlapping them”, the Galaxy web-client indicator de-overlap spec, TensorBoard's collision-grid placement and Cesium's declutter notes, issue #1097).
 
 ## Studio layer (lib/vx_studio.js, v1.4)
 `VXS.studio` · `VXS.floor` · `VXS.finish` · `VXS.dof` · `VXS.frame` · `VXS.explode` · `VXS.ghost` · `VXS.phone/chip/wafer/crystalPuller/lens`. Signatures are in the file header; rules in SKILL §6b.
